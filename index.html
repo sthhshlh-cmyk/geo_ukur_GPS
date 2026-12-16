@@ -1,0 +1,2868 @@
+<!DOCTYPE html>
+<html lang="id" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#064e3b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="GeoUkur GPS" />
+  <meta name="description" content="Aplikasi web pengukur luas dan keliling tanah berbasis satelit & GPS real-time dengan konversi satuan m², Are, Hektar, Ubin/Ru, Bahu, serta pembagian kavling." />
+  <!-- Manifest PWA akan disuntikkan secara dinamis via Blob URL agar kompatibel di GitHub Pages satu file -->
+  <link id="dynamic-pwa-manifest" rel="manifest" href="manifest.json" />
+  <link id="dynamic-apple-icon" rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <title>GeoUkur GPS — Pengukur Luas Tanah Satelit &amp; GPS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Leaflet.js CSS & JS untuk Peta Satelit & GPS Interaktif -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script>window.L || document.write('<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"><\/script>');</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              200: '#a7f3d0',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Pastikan container peta Leaflet responsif dan bebas konflik z-index */
+    #map-wrap { position: relative; width: 100%; height: 360px; }
+    @media (min-width: 640px) { #map-wrap { height: 460px; } }
+    #map-container {
+      z-index: 1;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      min-height: 300px;
+    }
+    .leaflet-container {
+      font-family: 'Inter', sans-serif !important;
+    }
+
+    /* Badge nomor patok pada peta */
+    .patok-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 9999px;
+      background: #047857;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 12px;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+      cursor: grab;
+      transition: transform 0.12s ease;
+    }
+    .patok-pin:hover {
+      transform: scale(1.12);
+      background: #059669;
+    }
+
+    /* Label jarak antar patok di garis batas */
+    .side-distance-label {
+      background: rgba(15, 23, 42, 0.88);
+      color: #f8fafc;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+      pointer-events: none;
+    }
+
+    /* Label nama & luas kavling hasil pemotongan di tengah bidang */
+    .kavling-center-label {
+      background: rgba(255, 255, 255, 0.94);
+      color: #0f172a;
+      font-size: 10.5px;
+      font-weight: 800;
+      line-height: 1.25;
+      padding: 3px 8px;
+      border-radius: 10px;
+      border: 1.5px solid rgba(15, 23, 42, 0.25);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+      text-align: center;
+      white-space: nowrap;
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+    }
+
+    /* Animasi denyut titik GPS pengguna */
+    @keyframes pulseRing {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      70% { transform: scale(2.1); opacity: 0; }
+      100% { transform: scale(2.1); opacity: 0; }
+    }
+    .gps-user-dot {
+      position: relative;
+      width: 18px;
+      height: 18px;
+      background: #2563eb;
+      border: 3px solid #ffffff;
+      border-radius: 9999px;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.6);
+    }
+    .gps-user-dot::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
+      border-radius: 9999px;
+      background: rgba(37, 99, 235, 0.45);
+      animation: pulseRing 2s infinite;
+    }
+
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+      #map-container { height: 340px !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-100 text-slate-900">
+
+  <!-- Header Aplikasi -->
+  <header class="sticky top-0 z-30 bg-brand-900 text-white shadow-md no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-brand-700 border border-emerald-400/30 flex items-center justify-center shrink-0 shadow-inner">
+          <!-- Ikon Satelit & Pin GPS -->
+          <svg class="w-6 h-6 text-emerald-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.33-6-10a6 6 0 1112 0c0 4.67-6 10-6 10z" />
+            <circle cx="12" cy="11" r="2.5" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight truncate">GeoUkur GPS</h1>
+            <span id="pwa-status-badge" class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+              GitHub Pages PWA
+            </span>
+          </div>
+          <p class="text-xs text-emerald-100/85 truncate">Ukur Luas &amp; Keliling Tanah Real-Time via GPS</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" id="btn-install-pwa" class="hidden items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-slate-950 text-xs font-extrabold shadow transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Instal App</span>
+        </button>
+
+        <button type="button" id="btn-print-report" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-brand-800 hover:bg-brand-700 border border-emerald-500/30 text-xs font-semibold text-emerald-100 transition active:scale-95">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+          </svg>
+          <span>Cetak</span>
+        </button>
+
+        <a href="#riwayat-section" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-brand-700 hover:bg-brand-600 active:scale-95 transition text-xs sm:text-sm font-semibold text-white border border-emerald-400/30">
+          <svg class="w-4 h-4 text-emerald-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span>Riwayat</span>
+          <span id="badge-riwayat" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[11px] bg-emerald-400 text-slate-950 font-extrabold">0</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Notifikasi Non-Alert -->
+  <div id="toast-box" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none transition-all duration-300 opacity-0 translate-y-4 no-print">
+    <div id="toast-inner" class="px-4 py-3 rounded-2xl shadow-xl border text-sm font-medium flex items-center justify-between gap-3 bg-slate-900 text-white border-slate-700">
+      <span id="toast-message">Notifikasi</span>
+    </div>
+  </div>
+
+  <!-- Konten Utama -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-5 space-y-5">
+
+    <!-- Status Bar GPS Real-Time -->
+    <section class="bg-white rounded-2xl p-3 sm:p-4 shadow-sm border border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div id="gps-indicator-dot" class="w-3.5 h-3.5 rounded-full bg-amber-400 ring-4 ring-amber-100 shrink-0"></div>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="gps-status-title" class="text-xs sm:text-sm font-bold text-slate-900">Menunggu Sinyal GPS...</span>
+            <span id="gps-accuracy-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+              Akurasi: —
+            </span>
+          </div>
+          <p id="gps-coords-text" class="text-[11px] sm:text-xs text-slate-500 font-mono truncate mt-0.5">
+            Lat: -7.868600, Lng: 111.462000 (Default Ponorogo)
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 no-print">
+        <button type="button" id="btn-locate-me" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2v3m0 14v3m10-10h-3M5 12H2" />
+          </svg>
+          <span>Lokasi Saya</span>
+        </button>
+
+        <button type="button" id="btn-toggle-sim" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-800 border border-slate-300 text-xs font-bold flex items-center gap-1.5 transition">
+          <svg class="w-4 h-4 text-brand-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span id="btn-sim-label">Mode Simulasi Lapangan</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Panel Mode Simulasi Lapangan (Tersembunyi secara default, bisa dibuka kapan saja) -->
+    <section id="simulation-panel" class="hidden bg-emerald-950 text-white rounded-3xl p-4 sm:p-5 shadow-md border border-emerald-700/60 space-y-3.5 no-print">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-800/80 pb-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500 text-slate-950">Simulasi Aktif</span>
+            <h2 class="text-sm sm:text-base font-bold">Simulator Jalan Lapangan GPS</h2>
+          </div>
+          <p class="text-xs text-emerald-200/85 mt-0.5">Gerakkan posisi GPS virtual Anda di sekitar lahan untuk menguji pencatatan patok maupun Walk Mode di dalam ruangan.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <label for="sim-step-meters" class="text-xs text-emerald-200 font-semibold">Langkah:</label>
+          <select id="sim-step-meters" class="px-2.5 py-1.5 rounded-xl bg-emerald-900 border border-emerald-600 text-xs font-bold text-white outline-none">
+            <option value="2">2 meter</option>
+            <option value="5" selected>5 meter</option>
+            <option value="10">10 meter</option>
+            <option value="25">25 meter</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+        <!-- D-Pad Arah Mata Angin -->
+        <div class="md:col-span-5 flex flex-col items-center justify-center bg-emerald-900/60 rounded-2xl p-3 border border-emerald-800">
+          <div class="grid grid-cols-3 gap-2 w-44">
+            <div></div>
+            <button type="button" data-dir="N" class="sim-move-btn p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold text-xs flex flex-col items-center shadow">
+              <span>&uarr;</span><span>Utara</span>
+            </button>
+            <div></div>
+
+            <button type="button" data-dir="W" class="sim-move-btn p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold text-xs flex flex-col items-center shadow">
+              <span>&larr;</span><span>Barat</span>
+            </button>
+            <button type="button" id="btn-sim-drop-patok" class="p-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-extrabold text-[11px] flex flex-col items-center justify-center shadow" title="Catat Patok di Titik Simulasi">
+              <span>+ Patok</span>
+            </button>
+            <button type="button" data-dir="E" class="sim-move-btn p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold text-xs flex flex-col items-center shadow">
+              <span>&rarr;</span><span>Timur</span>
+            </button>
+
+            <div></div>
+            <button type="button" data-dir="S" class="sim-move-btn p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold text-xs flex flex-col items-center shadow">
+              <span>&darr;</span><span>Selatan</span>
+            </button>
+            <div></div>
+          </div>
+        </div>
+
+        <!-- Preset Bentuk Lahan di Ponorogo -->
+        <div class="md:col-span-7 space-y-2.5">
+          <div class="text-xs font-bold text-emerald-200">Preset Uji Cepat (Area Sawah / Pekarangan Ponorogo):</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <button type="button" data-preset="sawah-kotak" class="sim-preset-btn p-3 rounded-2xl bg-emerald-900/80 hover:bg-emerald-800 border border-emerald-700 text-left transition active:scale-95">
+              <div class="text-xs font-bold text-white">Sawah Persegi</div>
+              <div class="text-[11px] text-emerald-300 mt-0.5">~25m &times; 40m (1.000 m²)</div>
+            </button>
+            <button type="button" data-preset="pekarangan-L" class="sim-preset-btn p-3 rounded-2xl bg-emerald-900/80 hover:bg-emerald-800 border border-emerald-700 text-left transition active:scale-95">
+              <div class="text-xs font-bold text-white">Pekarangan Huruf L</div>
+              <div class="text-[11px] text-emerald-300 mt-0.5">6 titik sudut tidak beraturan</div>
+            </button>
+            <button type="button" data-preset="kebun-trapesium" class="sim-preset-btn p-3 rounded-2xl bg-emerald-900/80 hover:bg-emerald-800 border border-emerald-700 text-left transition active:scale-95">
+              <div class="text-xs font-bold text-white">Kebun Trapesium</div>
+              <div class="text-[11px] text-emerald-300 mt-0.5">4 patok batas miring</div>
+            </button>
+          </div>
+          <p class="text-[11px] text-emerald-300/80">
+            Tips: Anda juga dapat langsung mengetuk mana saja di peta untuk menambah patok, atau menyeret pin hijau di peta.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Grid Utama: Peta Satelit (Kiri/Atas) & Hasil + Kontrol (Kanan/Bawah) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- Kolom Peta Interaktif (7 Kolom di Desktop) -->
+      <div class="lg:col-span-7 space-y-4">
+        <section class="bg-white rounded-3xl p-3 sm:p-4 shadow-sm border border-slate-200/80 space-y-3">
+          <!-- Toolbar Atas Peta: Switch Layer & Mode Klik Peta -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 no-print">
+              <button type="button" id="btn-layer-satellite" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-700 text-white shadow-sm transition">
+                Citra Satelit
+              </button>
+              <button type="button" id="btn-layer-street" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700 hover:text-slate-900 transition">
+                Peta Jalan
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2 no-print">
+              <button type="button" id="btn-toggle-tap-map" class="px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 bg-emerald-50 text-brand-800 border-brand-300">
+                <span id="tap-map-dot" class="w-2 h-2 rounded-full bg-brand-600"></span>
+                <span id="tap-map-label">Ketuk Peta: Aktif</span>
+              </button>
+              <button type="button" id="btn-fit-bounds" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition" title="Fokuskan Peta ke Area Lahan">
+                Fokus Lahan
+              </button>
+            </div>
+          </div>
+
+          <!-- Container Peta Leaflet -->
+          <div id="map-wrap" class="rounded-2xl overflow-hidden border border-slate-300 bg-slate-200">
+            <div id="map-container" class="w-full h-full"></div>
+
+            <!-- Overlay Info Singkat di Pojok Bawah Peta -->
+            <div class="absolute bottom-3 left-3 z-[400] bg-slate-900/85 backdrop-blur-sm text-white px-3 py-1.5 rounded-xl text-[11px] font-medium border border-white/15 pointer-events-none">
+              <span id="map-overlay-hint">Ketuk peta atau gunakan tombol GPS untuk menambah patok batas</span>
+            </div>
+          </div>
+
+          <!-- Tombol Aksi Utama GPS Lapangan -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 no-print">
+            <button type="button" id="btn-record-gps-patok" class="p-3.5 rounded-2xl bg-brand-700 hover:bg-brand-600 active:scale-[0.99] text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition">
+              <svg class="w-5 h-5 text-emerald-200 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              <span>Catat Titik GPS (Patok)</span>
+            </button>
+
+            <button type="button" id="btn-walk-mode" class="p-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition">
+              <span id="walk-mode-pulse" class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+              <span id="walk-mode-label">Rekam Otomatis (Walk Mode)</span>
+            </button>
+          </div>
+
+          <!-- Pengaturan Walk Mode & Kontrol Undo/Reset -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs no-print">
+            <div class="flex items-center gap-2">
+              <label for="walk-min-dist" class="font-semibold text-slate-600">Filter Walk Mode:</label>
+              <select id="walk-min-dist" class="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-slate-50 font-bold text-slate-800 outline-none">
+                <option value="1">Tiap 1 meter</option>
+                <option value="2" selected>Tiap 2 meter</option>
+                <option value="5">Tiap 5 meter</option>
+                <option value="10">Tiap 10 meter</option>
+              </select>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button type="button" id="btn-undo-patok" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold transition active:scale-95">
+                Undo Patok
+              </button>
+              <button type="button" id="btn-clear-patok" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold transition active:scale-95">
+                Hapus Semua Patok
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Modul Hitung Potong & Pembagian Kavling Tanah -->
+        <section id="split-kavling-section" class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 class="text-base font-bold text-slate-900">Hitung Potong &amp; Pembagian Kavling</h2>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-100 text-brand-900">
+                  Visual Peta
+                </span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">Pecah bidang tanah aktif menjadi beberapa kavling, potongan jual/hibah, atau pembagian waris.</p>
+            </div>
+
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none bg-slate-100 hover:bg-slate-200/80 px-3 py-1.5 rounded-xl border border-slate-200 transition no-print">
+              <input id="toggle-split-active" type="checkbox" class="w-4 h-4 accent-emerald-600 rounded" />
+              <span class="text-xs font-bold text-slate-800">Tampilkan Garis Potong</span>
+            </label>
+          </div>
+
+          <!-- Peringatan jika patok < 3 -->
+          <div id="split-empty-notice" class="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs text-amber-900 flex items-center gap-2.5">
+            <svg class="w-5 h-5 text-amber-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>Catat minimal <strong>3 titik patok</strong> (atau muat preset/riwayat) untuk mulai menghitung pemotongan kavling pada peta.</span>
+          </div>
+
+          <!-- Panel Kontrol Pembagian Kavling -->
+          <div id="split-controls-wrapper" class="space-y-4">
+            <!-- Tab Pilihan 3 Mode Pemotongan -->
+            <div class="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-100 border border-slate-200 no-print">
+              <button type="button" data-split-mode="equal" class="split-mode-tab py-2 px-2.5 rounded-xl text-xs font-bold bg-brand-700 text-white shadow-sm transition">
+                Bagi Rata (N)
+              </button>
+              <button type="button" data-split-mode="target" class="split-mode-tab py-2 px-2.5 rounded-xl text-xs font-bold text-slate-700 hover:text-slate-900 transition">
+                Potong Luas
+              </button>
+              <button type="button" data-split-mode="ratio" class="split-mode-tab py-2 px-2.5 rounded-xl text-xs font-bold text-slate-700 hover:text-slate-900 transition">
+                Rasio / Waris
+              </button>
+            </div>
+
+            <!-- Kontrol Orientasi Sudut Garis Potong (Berlaku untuk semua mode) -->
+            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2.5 no-print">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="split-angle-slider" class="text-xs font-bold text-slate-700">
+                  Arah Garis Potong: <span id="split-angle-display" class="text-brand-700 font-extrabold">0° (Utara–Selatan)</span>
+                </label>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button type="button" data-angle="0" class="split-angle-preset px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-300 text-[11px] font-bold text-slate-700 transition">
+                    Utara–Selatan
+                  </button>
+                  <button type="button" data-angle="90" class="split-angle-preset px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 border border-slate-300 text-[11px] font-bold text-slate-700 transition">
+                    Timur–Barat
+                  </button>
+                  <button type="button" id="btn-align-longest-edge" class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-[11px] font-bold text-brand-800 transition">
+                    Sejajar Sisi Utama
+                  </button>
+                </div>
+              </div>
+              <input id="split-angle-slider" type="range" min="0" max="360" step="1" value="0" class="w-full accent-emerald-600 cursor-pointer" />
+            </div>
+
+            <!-- Sub-panel Mode 1: Bagi Rata (N Kavling) -->
+            <div id="split-panel-equal" class="space-y-3 no-print">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="split-equal-count" class="block text-xs font-bold text-slate-700 mb-1">Jumlah Kavling (2 – 12)</label>
+                  <div class="flex items-center gap-2">
+                    <button type="button" id="btn-equal-minus" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 font-extrabold text-slate-800 transition active:scale-95">-</button>
+                    <input id="split-equal-count" type="number" min="2" max="12" value="2" class="flex-1 h-10 px-3 rounded-xl border border-slate-300 bg-white text-center font-extrabold text-sm text-slate-900 outline-none" />
+                    <button type="button" id="btn-equal-plus" class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 font-extrabold text-slate-800 transition active:scale-95">+</button>
+                  </div>
+                </div>
+                <div>
+                  <label for="split-equal-prefix" class="block text-xs font-bold text-slate-700 mb-1">Awalan Nama Kavling</label>
+                  <input id="split-equal-prefix" type="text" value="Kavling" placeholder="Misal: Kavling / Blok" class="w-full h-10 px-3.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-semibold outline-none" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-panel Mode 2: Potong Luas Tertentu -->
+            <div id="split-panel-target" class="hidden space-y-3 no-print">
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div class="sm:col-span-5">
+                  <label for="split-target-value" class="block text-xs font-bold text-slate-700 mb-1">Luas yang Dipotong</label>
+                  <input id="split-target-value" type="number" min="0.1" step="any" value="140" class="w-full h-10 px-3.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-extrabold text-slate-900 outline-none" />
+                </div>
+                <div class="sm:col-span-4">
+                  <label for="split-target-unit" class="block text-xs font-bold text-slate-700 mb-1">Satuan Potongan</label>
+                  <select id="split-target-unit" class="w-full h-10 px-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-bold text-slate-800 outline-none">
+                    <option value="m2">Meter Persegi (m²)</option>
+                    <option value="ubin">Ubin / Ru</option>
+                    <option value="are">Are (100 m²)</option>
+                  </select>
+                </div>
+                <div class="sm:col-span-3">
+                  <label for="split-target-side" class="block text-xs font-bold text-slate-700 mb-1">Sisi Potong</label>
+                  <select id="split-target-side" class="w-full h-10 px-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm font-bold text-slate-800 outline-none">
+                    <option value="start">Sisi Awal</option>
+                    <option value="end">Sisi Akhir</option>
+                  </select>
+                </div>
+              </div>
+              <div id="split-target-warning" class="hidden text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl">
+                Target luas potongan melebihi atau sama dengan luas bersih lahan!
+              </div>
+            </div>
+
+            <!-- Sub-panel Mode 3: Bagi Berdasarkan Rasio / Waris -->
+            <div id="split-panel-ratio" class="hidden space-y-2.5 no-print">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-700">Daftar Bagian / Ahli Waris (2 – 6 Bagian)</span>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" id="btn-preset-waris" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-900 transition">
+                    Preset Waris (2:1:1)
+                  </button>
+                  <button type="button" id="btn-add-ratio-row" class="px-2.5 py-1 rounded-lg bg-brand-700 hover:bg-brand-600 text-white text-[11px] font-bold transition">
+                    + Bagian
+                  </button>
+                </div>
+              </div>
+              <div id="split-ratio-list" class="space-y-2">
+                <!-- Diisi dinamis oleh JS -->
+              </div>
+            </div>
+
+            <!-- Opsi Potongan Jalan Kavling / Fasilitas Umum (Fasum) -->
+            <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/90 space-y-2.5 no-print">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                  <input id="toggle-fasum-deduction" type="checkbox" class="w-4 h-4 accent-amber-600 rounded" />
+                  <span class="text-xs font-bold text-amber-950">Sisihkan Jalan Kavling / Fasum (Opsional)</span>
+                </label>
+                <span id="fasum-summary-badge" class="hidden text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-amber-200/80 text-amber-950">
+                  Potongan: 0 m²
+                </span>
+              </div>
+
+              <div id="fasum-inputs-row" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <div>
+                  <label for="input-fasum-value" class="block text-[11px] font-semibold text-amber-900 mb-1">Nilai Potongan Jalan / Fasum</label>
+                  <input id="input-fasum-value" type="number" min="0" step="any" value="10" class="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs font-extrabold text-amber-950 outline-none" />
+                </div>
+                <div>
+                  <label for="select-fasum-type" class="block text-[11px] font-semibold text-amber-900 mb-1">Jenis Potongan</label>
+                  <select id="select-fasum-type" class="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs font-bold text-amber-950 outline-none">
+                    <option value="percent">Persentase dari Luas Total (%)</option>
+                    <option value="m2">Luas Tetap (m²)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Ringkasan Bruto vs Fasum vs Netto -->
+            <div id="split-netto-bar" class="hidden grid grid-cols-3 gap-2 text-center bg-slate-900 text-white p-3 rounded-2xl">
+              <div>
+                <div class="text-[10px] text-slate-400 uppercase font-semibold">Luas Bruto</div>
+                <div id="split-bruto-val" class="text-xs sm:text-sm font-extrabold mt-0.5">0 m²</div>
+              </div>
+              <div class="border-x border-slate-700">
+                <div class="text-[10px] text-amber-300 uppercase font-semibold">Jalan / Fasum</div>
+                <div id="split-fasum-val" class="text-xs sm:text-sm font-extrabold text-amber-300 mt-0.5">0 m²</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-emerald-300 uppercase font-semibold">Netto Dibagi</div>
+                <div id="split-netto-val" class="text-xs sm:text-sm font-extrabold text-emerald-300 mt-0.5">0 m²</div>
+              </div>
+            </div>
+
+            <!-- Tabel Rincian Hasil Pemotongan Kavling -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-600">Rincian Kavling Hasil Potong</h3>
+                <button type="button" id="btn-export-kavling-csv" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-brand-900 border border-emerald-200 text-[11px] font-bold transition active:scale-95 no-print">
+                  Ekspor Rincian Kavling (CSV)
+                </button>
+              </div>
+
+              <div class="overflow-x-auto rounded-2xl border border-slate-200">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr class="bg-slate-50 text-slate-600 border-b border-slate-200">
+                      <th class="py-2.5 px-3 font-bold">Kavling</th>
+                      <th class="py-2.5 px-3 font-bold">Luas (m²)</th>
+                      <th class="py-2.5 px-3 font-bold">Ubin / Ru</th>
+                      <th class="py-2.5 px-3 font-bold">Porsi</th>
+                      <th class="py-2.5 px-3 font-bold">Keliling</th>
+                      <th class="py-2.5 px-3 font-bold text-right">Estimasi Nilai</th>
+                    </tr>
+                  </thead>
+                  <tbody id="kavling-table-body" class="divide-y divide-slate-100">
+                    <!-- Diisi dinamis oleh JS -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tabel Daftar Koordinat Patok -->
+        <section class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Daftar Titik Patok &amp; Sisi Batas</h2>
+              <p class="text-xs text-slate-500">Geser pin di peta untuk menyesuaikan koordinat secara presisi.</p>
+            </div>
+            <span id="patok-count-badge" class="px-2.5 py-1 rounded-xl text-xs font-extrabold bg-brand-100 text-brand-900">
+              0 Patok
+            </span>
+          </div>
+
+          <div class="overflow-x-auto rounded-2xl border border-slate-200">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <th class="py-2.5 px-3 font-bold">Patok</th>
+                  <th class="py-2.5 px-3 font-bold">Latitude, Longitude</th>
+                  <th class="py-2.5 px-3 font-bold">Akurasi</th>
+                  <th class="py-2.5 px-3 font-bold">Sisi Berikutnya</th>
+                  <th class="py-2.5 px-3 font-bold text-right no-print">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="patok-table-body" class="divide-y divide-slate-100">
+                <!-- Diisi dinamis oleh JS -->
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- Kolom Kanan: Ringkasan Geodesik, Konversi Satuan, Estimasi Harga & Simpan (5 Kolom di Desktop) -->
+      <div class="lg:col-span-5 space-y-4">
+
+        <!-- Ringkasan Luas & Keliling Geodesik -->
+        <section class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="p-4 rounded-2xl bg-gradient-to-br from-brand-700 to-brand-900 text-white shadow-sm">
+              <div class="text-xs font-medium text-emerald-200">Luas Tanah (Geodesik)</div>
+              <div id="res-area-m2" class="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1">0 m²</div>
+              <div id="res-area-sub" class="text-xs text-emerald-100/90 mt-1">0 Are &bull; 0 Ubin</div>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
+              <div class="text-xs font-semibold text-slate-500">Keliling Total (Haversine)</div>
+              <div id="res-perimeter" class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">0 m</div>
+              <div id="res-polygon-status" class="text-[11px] font-medium text-slate-500 mt-1">Minimal 3 patok untuk luas</div>
+            </div>
+          </div>
+
+          <!-- Konversi Satuan Tradisional & Metrik -->
+          <div class="space-y-2.5 pt-1">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Konversi Satuan Lahan</h3>
+              <div class="flex items-center gap-1.5 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1 no-print">
+                <label for="input-ubin-factor" class="text-[11px] font-bold text-amber-900">1 Ubin/Ru =</label>
+                <input id="input-ubin-factor" type="number" step="any" min="0.1" value="14" class="w-14 px-1.5 py-0.5 rounded-lg border border-amber-300 bg-white text-xs font-bold text-amber-950 text-right outline-none" />
+                <span class="text-[11px] font-semibold text-amber-900">m²</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="p-3 rounded-2xl bg-brand-50/80 border border-brand-200/80">
+                <div class="text-[11px] font-semibold text-brand-800">Meter Persegi</div>
+                <div id="conv-m2" class="text-base font-extrabold text-brand-950 mt-0.5 truncate">0 m²</div>
+              </div>
+              <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <div class="text-[11px] font-semibold text-slate-500">Are (100 m²)</div>
+                <div id="conv-are" class="text-base font-bold text-slate-900 mt-0.5 truncate">0 are</div>
+              </div>
+              <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <div class="text-[11px] font-semibold text-slate-500">Hektar (10.000 m²)</div>
+                <div id="conv-ha" class="text-base font-bold text-slate-900 mt-0.5 truncate">0 ha</div>
+              </div>
+              <div class="p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80">
+                <div id="label-ubin-unit" class="text-[11px] font-semibold text-amber-800">Ubin / Ru (14 m²)</div>
+                <div id="conv-ubin" class="text-base font-bold text-amber-950 mt-0.5 truncate">0 ubin</div>
+              </div>
+              <div class="col-span-2 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+                <div>
+                  <div class="text-[11px] font-semibold text-slate-500">Bahu (Standar 7.096 m²)</div>
+                  <div id="conv-bahu" class="text-base font-bold text-slate-900 mt-0.5">0 bahu</div>
+                </div>
+                <span class="text-[11px] font-semibold text-slate-500 bg-white px-2.5 py-1 rounded-lg border border-slate-200">1 Bahu = 7.096 m²</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Kalkulator Estimasi Harga Tanah -->
+        <section class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Estimasi Nilai / Harga Tanah</h2>
+              <p class="text-xs text-slate-500">Hitung perkiraan nilai aset berdasarkan harga pasaran.</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 no-print">
+            <div class="sm:col-span-2">
+              <label for="input-land-price" class="block text-[11px] font-semibold text-slate-600 mb-1">Harga Satuan (Rupiah)</label>
+              <input id="input-land-price" type="number" min="0" step="1000" placeholder="Misal: 500000" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-brand-600 outline-none text-sm font-bold bg-slate-50 focus:bg-white" />
+            </div>
+            <div>
+              <label for="select-price-unit" class="block text-[11px] font-semibold text-slate-600 mb-1">Per Satuan</label>
+              <select id="select-price-unit" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:border-brand-600 outline-none text-sm font-bold bg-slate-50 focus:bg-white">
+                <option value="m2">Per m²</option>
+                <option value="ubin">Per Ubin/Ru</option>
+                <option value="are">Per Are</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[11px] font-semibold text-emerald-800">Total Estimasi Harga Tanah</div>
+              <div id="res-total-price" class="text-lg sm:text-xl font-extrabold text-emerald-950 mt-0.5">Rp 0</div>
+            </div>
+            <span id="res-price-note" class="text-[11px] font-medium text-emerald-700 text-right">Masukkan harga satuan</span>
+          </div>
+        </section>
+
+        <!-- Simpan & Ekspor Laporan (GeoJSON, CSV, Salin) -->
+        <section class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-3 no-print">
+          <h2 class="text-base font-bold text-slate-900">Simpan &amp; Ekspor Data</h2>
+
+          <div class="space-y-2">
+            <label for="input-kavling-name" class="block text-xs font-semibold text-slate-700">Nama Bidang / Kavling Tanah</label>
+            <div class="flex gap-2">
+              <input id="input-kavling-name" type="text" placeholder="Misal: Sawah Blok Wetan Ponorogo" class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-brand-600 outline-none text-sm bg-slate-50 focus:bg-white" />
+              <button type="button" id="btn-save-history" class="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-600 active:scale-95 text-white text-sm font-bold shadow-sm transition shrink-0">
+                Simpan
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+            <button type="button" id="btn-copy-summary" class="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition">
+              <span>Salin Teks</span>
+            </button>
+            <button type="button" id="btn-export-geojson" class="py-2.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-brand-900 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+              <span>GeoJSON</span>
+            </button>
+            <button type="button" id="btn-export-csv" class="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-800 border border-slate-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+              <span>CSV Patok</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Panduan Singkat Hosting di GitHub Pages -->
+        <section class="bg-slate-900 text-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-800 space-y-2.5 no-print">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-white">Hosting GitHub Pages (HTTPS)</h2>
+            <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+              Siap Publikasi
+            </span>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Simpan file ini sebagai <code class="px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 font-mono">index.html</code> di repositori GitHub, aktifkan <strong>Settings &rarr; Pages</strong> (branch <code class="px-1 py-0.5 rounded bg-slate-800 font-mono">main</code> / <code class="px-1 py-0.5 rounded bg-slate-800 font-mono">/ (root)</code>), lalu buka tautan <code class="px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 font-mono">https://</code> di HP untuk akses GPS &amp; instal PWA.
+          </p>
+        </section>
+
+      </div>
+    </div>
+
+    <!-- Riwayat Pengukuran Tersimpan -->
+    <section id="riwayat-section" class="bg-white rounded-3xl p-4 sm:p-6 shadow-sm border border-slate-200/80 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+        <div>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900">Riwayat Pengukuran GPS</h2>
+          <p class="text-xs text-slate-500">Klik "Muat ke Peta" untuk membuka kembali poligon patok yang pernah disimpan.</p>
+        </div>
+        <button type="button" id="btn-clear-history" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-700 border border-rose-200 text-xs font-bold transition no-print">
+          Hapus Semua Riwayat
+        </button>
+      </div>
+
+      <div id="history-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        <!-- Diisi dinamis via JS -->
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="max-w-7xl w-full mx-auto px-4 py-6 text-center text-xs text-slate-500">
+    GeoUkur GPS &bull; Pengukur Luas Tanah Satelit &amp; Geodesik &bull; Mendukung Satuan m², Are, Hektar, Ubin/Ru &amp; Bahu.
+  </footer>
+
+  <script>
+    /**
+     * =========================================================================
+     * GeoUkur GPS — Aplikasi Pengukur Luas & Keliling Tanah Real-Time
+     * Siap di-host di GitHub Pages (HTTPS) dengan dukungan PWA Manifest &
+     * Service Worker inline, Leaflet.js (Esri World Imagery & OpenStreetMap),
+     * Geolocation API, Perhitungan Geodesik Spherical Excess & Haversine,
+     * Walk Mode, Mode Simulasi Lapangan, Pembagian Kavling, dan Ekspor Data.
+     * =========================================================================
+     */
+    (function () {
+      'use strict';
+
+      // Konstanta Geodesik & Satuan
+      const EARTH_RADIUS_M = 6378137; // Radius ekuatorial WGS84 (meter)
+      const BAHU_M2 = 7096; // 1 Bahu standar = 7.096 m²
+      const DEFAULT_CENTER = { lat: -7.8686, lng: 111.4620 }; // Kabupaten Ponorogo, Jawa Timur
+
+      // Palet warna kavling untuk overlay peta & tabel
+      const KAVLING_PALETTE = [
+        { stroke: '#059669', fill: '#10b981', badge: 'bg-emerald-500' },
+        { stroke: '#2563eb', fill: '#3b82f6', badge: 'bg-blue-500' },
+        { stroke: '#d97706', fill: '#f59e0b', badge: 'bg-amber-500' },
+        { stroke: '#7c3aed', fill: '#8b5cf6', badge: 'bg-violet-500' },
+        { stroke: '#db2777', fill: '#ec4899', badge: 'bg-pink-500' },
+        { stroke: '#0891b2', fill: '#06b6d4', badge: 'bg-cyan-500' },
+        { stroke: '#ea580c', fill: '#f97316', badge: 'bg-orange-500' },
+        { stroke: '#4f46e5', fill: '#6366f1', badge: 'bg-indigo-500' },
+        { stroke: '#0d9488', fill: '#14b8a6', badge: 'bg-teal-500' },
+        { stroke: '#ca8a04', fill: '#eab308', badge: 'bg-yellow-500' },
+        { stroke: '#9333ea', fill: '#a855f7', badge: 'bg-purple-500' },
+        { stroke: '#e11d48', fill: '#f43f5e', badge: 'bg-rose-500' }
+      ];
+
+      // Kunci localStorage
+      const STORAGE_HISTORY_KEY = 'geoukur_gps_history_v2';
+      const STORAGE_UBIN_KEY = 'geoukur_gps_ubin_v2';
+
+      // State Aplikasi
+      const state = {
+        points: [], // Array of { id, lat, lng, accuracy, source }
+        ubinFactor: 14,
+        priceValue: 0,
+        priceUnit: 'm2', // 'm2' | 'ubin' | 'are'
+        tapMapEnabled: true,
+        walkModeActive: false,
+        simulationActive: false,
+        currentPos: {
+          lat: DEFAULT_CENTER.lat,
+          lng: DEFAULT_CENTER.lng,
+          accuracy: null,
+          isRealGps: false
+        },
+        lastWalkRecordedPos: null,
+        watchId: null,
+        activeLayer: 'satellite', // 'satellite' | 'street'
+        metrics: {
+          areaM2: 0,
+          perimeterM: 0,
+          sideDistances: []
+        },
+        splitConfig: {
+          active: false,
+          mode: 'equal', // 'equal' | 'target' | 'ratio'
+          angleDeg: 0, // 0 = Garis potong membujur Utara-Selatan (memotong sumbu Timur-Barat)
+          equalCount: 2,
+          equalPrefix: 'Kavling',
+          targetValue: 140,
+          targetUnit: 'm2',
+          targetSide: 'start', // 'start' | 'end'
+          ratios: [
+            { id: 'r1', label: 'Bagian 1', weight: 50 },
+            { id: 'r2', label: 'Bagian 2', weight: 50 }
+          ],
+          fasumEnabled: false,
+          fasumValue: 10,
+          fasumType: 'percent' // 'percent' | 'm2'
+        },
+        kavlings: [], // Hasil pemotongan kavling
+        history: [],
+        deferredInstallPrompt: null
+      };
+
+      // Referensi Objek Leaflet
+      let map = null;
+      let satelliteLayer = null;
+      let streetLayer = null;
+      let polygonLayer = null;
+      let userMarker = null;
+      let userAccuracyCircle = null;
+      let patokMarkersLayer = null;
+      let sideLabelsLayer = null;
+      let kavlingPolygonsLayer = null;
+      let kavlingLabelsLayer = null;
+
+      // Referensi Elemen DOM
+      const dom = {
+        btnInstallPwa: document.getElementById('btn-install-pwa'),
+        pwaStatusBadge: document.getElementById('pwa-status-badge'),
+
+        gpsIndicatorDot: document.getElementById('gps-indicator-dot'),
+        gpsStatusTitle: document.getElementById('gps-status-title'),
+        gpsAccuracyBadge: document.getElementById('gps-accuracy-badge'),
+        gpsCoordsText: document.getElementById('gps-coords-text'),
+        btnLocateMe: document.getElementById('btn-locate-me'),
+        btnToggleSim: document.getElementById('btn-toggle-sim'),
+        btnSimLabel: document.getElementById('btn-sim-label'),
+        simulationPanel: document.getElementById('simulation-panel'),
+        simStepMeters: document.getElementById('sim-step-meters'),
+        btnSimDropPatok: document.getElementById('btn-sim-drop-patok'),
+
+        btnLayerSatellite: document.getElementById('btn-layer-satellite'),
+        btnLayerStreet: document.getElementById('btn-layer-street'),
+        btnToggleTapMap: document.getElementById('btn-toggle-tap-map'),
+        tapMapDot: document.getElementById('tap-map-dot'),
+        tapMapLabel: document.getElementById('tap-map-label'),
+        btnFitBounds: document.getElementById('btn-fit-bounds'),
+        mapOverlayHint: document.getElementById('map-overlay-hint'),
+
+        btnRecordGpsPatok: document.getElementById('btn-record-gps-patok'),
+        btnWalkMode: document.getElementById('btn-walk-mode'),
+        walkModePulse: document.getElementById('walk-mode-pulse'),
+        walkModeLabel: document.getElementById('walk-mode-label'),
+        walkMinDist: document.getElementById('walk-min-dist'),
+        btnUndoPatok: document.getElementById('btn-undo-patok'),
+        btnClearPatok: document.getElementById('btn-clear-patok'),
+
+        patokCountBadge: document.getElementById('patok-count-badge'),
+        patokTableBody: document.getElementById('patok-table-body'),
+
+        // Elemen DOM Fitur Potong / Pembagian Kavling
+        toggleSplitActive: document.getElementById('toggle-split-active'),
+        splitEmptyNotice: document.getElementById('split-empty-notice'),
+        splitControlsWrapper: document.getElementById('split-controls-wrapper'),
+        splitAngleSlider: document.getElementById('split-angle-slider'),
+        splitAngleDisplay: document.getElementById('split-angle-display'),
+        btnAlignLongestEdge: document.getElementById('btn-align-longest-edge'),
+        splitPanelEqual: document.getElementById('split-panel-equal'),
+        splitEqualCount: document.getElementById('split-equal-count'),
+        btnEqualMinus: document.getElementById('btn-equal-minus'),
+        btnEqualPlus: document.getElementById('btn-equal-plus'),
+        splitEqualPrefix: document.getElementById('split-equal-prefix'),
+        splitPanelTarget: document.getElementById('split-panel-target'),
+        splitTargetValue: document.getElementById('split-target-value'),
+        splitTargetUnit: document.getElementById('split-target-unit'),
+        splitTargetSide: document.getElementById('split-target-side'),
+        splitTargetWarning: document.getElementById('split-target-warning'),
+        splitPanelRatio: document.getElementById('split-panel-ratio'),
+        splitRatioList: document.getElementById('split-ratio-list'),
+        btnPresetWaris: document.getElementById('btn-preset-waris'),
+        btnAddRatioRow: document.getElementById('btn-add-ratio-row'),
+        toggleFasumDeduction: document.getElementById('toggle-fasum-deduction'),
+        fasumSummaryBadge: document.getElementById('fasum-summary-badge'),
+        fasumInputsRow: document.getElementById('fasum-inputs-row'),
+        inputFasumValue: document.getElementById('input-fasum-value'),
+        selectFasumType: document.getElementById('select-fasum-type'),
+        splitNettoBar: document.getElementById('split-netto-bar'),
+        splitBrutoVal: document.getElementById('split-bruto-val'),
+        splitFasumVal: document.getElementById('split-fasum-val'),
+        splitNettoVal: document.getElementById('split-netto-val'),
+        btnExportKavlingCsv: document.getElementById('btn-export-kavling-csv'),
+        kavlingTableBody: document.getElementById('kavling-table-body'),
+
+        resAreaM2: document.getElementById('res-area-m2'),
+        resAreaSub: document.getElementById('res-area-sub'),
+        resPerimeter: document.getElementById('res-perimeter'),
+        resPolygonStatus: document.getElementById('res-polygon-status'),
+
+        inputUbinFactor: document.getElementById('input-ubin-factor'),
+        labelUbinUnit: document.getElementById('label-ubin-unit'),
+        convM2: document.getElementById('conv-m2'),
+        convAre: document.getElementById('conv-are'),
+        convHa: document.getElementById('conv-ha'),
+        convUbin: document.getElementById('conv-ubin'),
+        convBahu: document.getElementById('conv-bahu'),
+
+        inputLandPrice: document.getElementById('input-land-price'),
+        selectPriceUnit: document.getElementById('select-price-unit'),
+        resTotalPrice: document.getElementById('res-total-price'),
+        resPriceNote: document.getElementById('res-price-note'),
+
+        inputKavlingName: document.getElementById('input-kavling-name'),
+        btnSaveHistory: document.getElementById('btn-save-history'),
+        btnCopySummary: document.getElementById('btn-copy-summary'),
+        btnExportGeojson: document.getElementById('btn-export-geojson'),
+        btnExportCsv: document.getElementById('btn-export-csv'),
+        btnPrintReport: document.getElementById('btn-print-report'),
+
+        historyList: document.getElementById('history-list'),
+        btnClearHistory: document.getElementById('btn-clear-history'),
+        badgeRiwayat: document.getElementById('badge-riwayat'),
+
+        toastBox: document.getElementById('toast-box'),
+        toastInner: document.getElementById('toast-inner'),
+        toastMessage: document.getElementById('toast-message')
+      };
+
+      let toastTimer = null;
+
+      /**
+       * Membuat ikon SVG data URI untuk PWA Manifest & Apple Touch Icon.
+       */
+      function createAppIconDataUrl(size = 192) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 192 192">
+          <defs>
+            <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#059669"/>
+              <stop offset="100%" stop-color="#064e3b"/>
+            </linearGradient>
+          </defs>
+          <rect width="192" height="192" rx="44" fill="url(#bg)"/>
+          <path d="M96 34c-26.5 0-48 21.1-48 47.2 0 35.8 48 76.8 48 76.8s48-41 48-76.8C144 55.1 122.5 34 96 34zm0 65.6c-10.3 0-18.7-8.3-18.7-18.5 0-10.2 8.4-18.5 18.7-18.5s18.7 8.3 18.7 18.5c0 10.2-8.4 18.5-18.7 18.5z" fill="#ecfdf5"/>
+        </svg>`;
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      }
+
+      /**
+       * Menginisialisasi PWA Manifest dinamis dan Service Worker inline untuk GitHub Pages (HTTPS).
+       */
+      function initGitHubPagesPwa() {
+        try {
+          if ('serviceWorker' in navigator && window.isSecureContext) {
+            navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+          }
+        } catch (_) {}
+
+        // Tangani event beforeinstallprompt agar tombol "Instal App" muncul di Chrome/Edge/Android
+        window.addEventListener('beforeinstallprompt', (e) => {
+          e.preventDefault();
+          state.deferredInstallPrompt = e;
+          if (dom.btnInstallPwa) {
+            dom.btnInstallPwa.classList.remove('hidden');
+            dom.btnInstallPwa.classList.add('inline-flex');
+          }
+        });
+
+        window.addEventListener('appinstalled', () => {
+          state.deferredInstallPrompt = null;
+          if (dom.btnInstallPwa) {
+            dom.btnInstallPwa.classList.add('hidden');
+            dom.btnInstallPwa.classList.remove('inline-flex');
+          }
+          if (dom.pwaStatusBadge) {
+            dom.pwaStatusBadge.textContent = 'Terinstal PWA';
+          }
+          showToast('GeoUkur GPS berhasil dipasang di perangkat Anda!', 'success');
+        });
+      }
+
+      /**
+       * Menampilkan notifikasi toast non-alert.
+       */
+      function showToast(msg, type = 'info') {
+        if (!dom.toastBox || !dom.toastMessage) return;
+        dom.toastMessage.textContent = msg;
+
+        dom.toastInner.className = 'px-4 py-3 rounded-2xl shadow-xl border text-sm font-medium flex items-center justify-between gap-3 ' + (
+          type === 'error'
+            ? 'bg-rose-900 text-rose-50 border-rose-700'
+            : type === 'success'
+            ? 'bg-brand-900 text-emerald-50 border-brand-700'
+            : 'bg-slate-900 text-white border-slate-700'
+        );
+
+        dom.toastBox.classList.remove('opacity-0', 'translate-y-4');
+        dom.toastBox.classList.add('opacity-100', 'translate-y-0');
+
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          dom.toastBox.classList.remove('opacity-100', 'translate-y-0');
+          dom.toastBox.classList.add('opacity-0', 'translate-y-4');
+        }, 3000);
+      }
+
+      /**
+       * Format angka standar Indonesia.
+       */
+      function formatNum(num, maxDec = 2) {
+        if (!Number.isFinite(num)) return '0';
+        const factor = Math.pow(10, maxDec);
+        const rounded = Math.round(num * factor) / factor;
+        return rounded.toLocaleString('id-ID', {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: maxDec
+        });
+      }
+
+      /**
+       * Format mata uang Rupiah.
+       */
+      function formatRupiah(amount) {
+        if (!Number.isFinite(amount) || amount <= 0) return 'Rp 0';
+        return 'Rp ' + Math.round(amount).toLocaleString('id-ID');
+      }
+
+      /**
+       * Menghitung jarak geodesik (meter) antara dua koordinat Lat/Lng menggunakan rumus Haversine.
+       */
+      function haversineDistance(lat1, lng1, lat2, lng2) {
+        const toRad = (deg) => (deg * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return EARTH_RADIUS_M * c;
+      }
+
+      /**
+       * Menghitung luas geodesik poligon tertutup pada permukaan bola Bumi.
+       */
+      function calculateGeodesicAreaM2(coords) {
+        if (!Array.isArray(coords) || coords.length < 3) return 0;
+        const toRad = (deg) => (deg * Math.PI) / 180;
+        const len = coords.length;
+        let total = 0;
+
+        for (let i = 0; i < len; i++) {
+          const p1 = coords[i];
+          const p2 = coords[(i + 1) % len];
+          const p3 = coords[(i + 2) % len];
+
+          const lon1 = toRad(p1.lng);
+          const lat2 = toRad(p2.lat);
+          const lon3 = toRad(p3.lng);
+
+          total += (lon3 - lon1) * Math.sin(lat2);
+        }
+
+        return Math.abs((total * EARTH_RADIUS_M * EARTH_RADIUS_M) / 2);
+      }
+
+      /**
+       * Memindahkan titik koordinat sejauh (northMeters, eastMeters).
+       */
+      function offsetLatLng(lat, lng, northMeters, eastMeters) {
+        const dLat = northMeters / EARTH_RADIUS_M;
+        const dLng = eastMeters / (EARTH_RADIUS_M * Math.cos((Math.PI * lat) / 180));
+        return {
+          lat: lat + (dLat * 180) / Math.PI,
+          lng: lng + (dLng * 180) / Math.PI
+        };
+      }
+
+      /**
+       * Inisialisasi Peta Leaflet dengan layer Esri World Imagery (Satelit) & OpenStreetMap.
+       */
+      function initMap() {
+        if (typeof L === 'undefined') {
+          showToast('Library peta Leaflet gagal dimuat. Periksa koneksi internet.', 'error');
+          return;
+        }
+
+        map = L.map('map-container', {
+          center: [DEFAULT_CENTER.lat, DEFAULT_CENTER.lng],
+          zoom: 18,
+          maxZoom: 21,
+          zoomControl: true
+        });
+
+        satelliteLayer = L.tileLayer(
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          {
+            attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
+            maxZoom: 21,
+            maxNativeZoom: 19
+          }
+        );
+
+        streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap contributors',
+          maxZoom: 21,
+          maxNativeZoom: 19
+        });
+
+        satelliteLayer.addTo(map);
+
+        // Pastikan ukuran peta selalu benar (Tailwind CDN / layout bisa selesai setelah init)
+        const fixSize = () => { try { map.invalidateSize(); } catch (_) {} };
+        setTimeout(fixSize, 100);
+        setTimeout(fixSize, 600);
+        setTimeout(fixSize, 1500);
+        window.addEventListener('load', fixSize);
+        window.addEventListener('resize', fixSize);
+        if (window.ResizeObserver) new ResizeObserver(fixSize).observe(document.getElementById('map-container'));
+
+        // Jika tile satelit gagal dimuat berulang kali, pindah otomatis ke peta jalan
+        let tileErrors = 0;
+        satelliteLayer.on('tileerror', () => {
+          tileErrors++;
+          if (tileErrors === 8 && map.hasLayer(satelliteLayer)) {
+            map.removeLayer(satelliteLayer);
+            streetLayer.addTo(map);
+            showToast('Tile satelit tidak bisa dimuat, beralih ke peta jalan.', 'error');
+          }
+        });
+
+        polygonLayer = L.polygon([], {
+          color: '#10b981',
+          weight: 3,
+          fillColor: '#10b981',
+          fillOpacity: 0.25
+        }).addTo(map);
+
+        kavlingPolygonsLayer = L.layerGroup().addTo(map);
+        kavlingLabelsLayer = L.layerGroup().addTo(map);
+        patokMarkersLayer = L.layerGroup().addTo(map);
+        sideLabelsLayer = L.layerGroup().addTo(map);
+
+        const userIcon = L.divIcon({
+          className: '',
+          html: '<div class="gps-user-dot"></div>',
+          iconSize: [18, 18],
+          iconAnchor: [9, 9]
+        });
+
+        userMarker = L.marker([DEFAULT_CENTER.lat, DEFAULT_CENTER.lng], {
+          icon: userIcon,
+          zIndexOffset: 1000
+        }).addTo(map);
+
+        userAccuracyCircle = L.circle([DEFAULT_CENTER.lat, DEFAULT_CENTER.lng], {
+          radius: 10,
+          color: '#2563eb',
+          fillColor: '#3b82f6',
+          fillOpacity: 0.12,
+          weight: 1
+        }).addTo(map);
+
+        map.on('click', (e) => {
+          if (!state.tapMapEnabled) return;
+          addPatokPoint(e.latlng.lat, e.latlng.lng, null, 'Peta');
+        });
+      }
+
+      /**
+       * Memulai pelacakan Geolocation API real-time (watchPosition).
+       */
+      function startGpsTracking() {
+        if (!('geolocation' in navigator)) {
+          dom.gpsIndicatorDot.className = 'w-3.5 h-3.5 rounded-full bg-rose-500 ring-4 ring-rose-100 shrink-0';
+          dom.gpsStatusTitle.textContent = 'Perangkat Tanpa GPS (Gunakan Peta / Simulasi)';
+          return;
+        }
+
+        if (state.watchId !== null) {
+          navigator.geolocation.clearWatch(state.watchId);
+        }
+
+        state.watchId = navigator.geolocation.watchPosition(
+          (position) => {
+            if (state.simulationActive) return;
+
+            const lat = position.coords.latitude;
+            const lng = position.coords.longitude;
+            const acc = position.coords.accuracy;
+
+            const wasFirstRealFix = !state.currentPos.isRealGps;
+            updateCurrentPosition(lat, lng, acc, true);
+
+            if (wasFirstRealFix && map && state.points.length === 0) {
+              map.setView([lat, lng], 19);
+            }
+
+            if (state.walkModeActive) {
+              handleWalkModePositionUpdate(lat, lng, acc);
+            }
+          },
+          (err) => {
+            if (state.simulationActive) return;
+            dom.gpsIndicatorDot.className = 'w-3.5 h-3.5 rounded-full bg-amber-500 ring-4 ring-amber-100 shrink-0';
+            if (err.code === 1) {
+              dom.gpsStatusTitle.textContent = 'Izin GPS Ditolak — Gunakan Ketuk Peta / Simulasi';
+            } else {
+              dom.gpsStatusTitle.textContent = 'Sinyal GPS Lemah — Gunakan Ketuk Peta / Simulasi';
+            }
+          },
+          {
+            enableHighAccuracy: true,
+            maximumAge: 1000,
+            timeout: 15000
+          }
+        );
+      }
+
+      /**
+       * Memperbarui state dan tampilan posisi GPS pengguna di peta & status bar.
+       */
+      function updateCurrentPosition(lat, lng, accuracy, isRealGps) {
+        state.currentPos = { lat, lng, accuracy, isRealGps };
+
+        if (userMarker) {
+          userMarker.setLatLng([lat, lng]);
+        }
+        if (userAccuracyCircle) {
+          userAccuracyCircle.setLatLng([lat, lng]);
+          userAccuracyCircle.setRadius(Number.isFinite(accuracy) && accuracy > 0 ? accuracy : 5);
+        }
+
+        if (state.simulationActive) {
+          dom.gpsIndicatorDot.className = 'w-3.5 h-3.5 rounded-full bg-emerald-500 ring-4 ring-emerald-100 shrink-0';
+          dom.gpsStatusTitle.textContent = 'Mode Simulasi Lapangan Aktif';
+          dom.gpsAccuracyBadge.textContent = 'Akurasi Simulasi: ±1 m';
+        } else if (isRealGps) {
+          dom.gpsIndicatorDot.className = 'w-3.5 h-3.5 rounded-full bg-emerald-500 ring-4 ring-emerald-100 shrink-0';
+          dom.gpsStatusTitle.textContent = 'GPS Terkunci (Real-Time)';
+          dom.gpsAccuracyBadge.textContent = Number.isFinite(accuracy)
+            ? `Akurasi: ±${formatNum(accuracy, 1)} m`
+            : 'Akurasi: —';
+        }
+
+        dom.gpsCoordsText.textContent = `Lat: ${lat.toFixed(6)}, Lng: ${lng.toFixed(6)}`;
+      }
+
+      /**
+       * Logika pencatatan otomatis saat Walk Mode aktif berdasarkan jarak minimum.
+       */
+      function handleWalkModePositionUpdate(lat, lng, accuracy) {
+        const minDist = parseFloat(dom.walkMinDist.value) || 2;
+        if (!state.lastWalkRecordedPos) {
+          addPatokPoint(lat, lng, accuracy, 'Walk GPS');
+          state.lastWalkRecordedPos = { lat, lng };
+          return;
+        }
+
+        const movedDist = haversineDistance(
+          state.lastWalkRecordedPos.lat,
+          state.lastWalkRecordedPos.lng,
+          lat,
+          lng
+        );
+
+        if (movedDist >= minDist) {
+          addPatokPoint(lat, lng, accuracy, 'Walk GPS');
+          state.lastWalkRecordedPos = { lat, lng };
+        }
+      }
+
+      /**
+       * Menambahkan patok baru ke poligon tanah.
+       */
+      function addPatokPoint(lat, lng, accuracy = null, source = 'GPS') {
+        state.points.push({
+          id: Date.now() + Math.random(),
+          lat,
+          lng,
+          accuracy,
+          source
+        });
+        recalculateAndSyncUI();
+      }
+
+      /**
+       * Menghitung ulang metrik geodesik dan memperbarui peta, tabel, konversi, dan harga.
+       */
+      function recalculateAndSyncUI() {
+        const pts = state.points;
+        const sideDistances = [];
+        let perimeterM = 0;
+
+        if (pts.length >= 2) {
+          const segmentCount = pts.length >= 3 ? pts.length : pts.length - 1;
+          for (let i = 0; i < segmentCount; i++) {
+            const p1 = pts[i];
+            const p2 = pts[(i + 1) % pts.length];
+            const dist = haversineDistance(p1.lat, p1.lng, p2.lat, p2.lng);
+            sideDistances.push(dist);
+            perimeterM += dist;
+          }
+        }
+
+        const areaM2 = pts.length >= 3 ? calculateGeodesicAreaM2(pts) : 0;
+
+        state.metrics = {
+          areaM2,
+          perimeterM,
+          sideDistances
+        };
+
+        computeSubdivisionKavlings();
+        renderMapOverlays();
+        renderPatokTable();
+        renderResultsAndConversions();
+        renderKavlingBreakdownUI();
+      }
+
+      /**
+       * =========================================================================
+       * ENGINE GEOMETRI PEMOTONGAN POLIGON (Sutherland-Hodgman + Binary Search)
+       * =========================================================================
+       */
+      function projectPointsToPlanar(latLngPts) {
+        let sumLat = 0;
+        let sumLng = 0;
+        latLngPts.forEach((p) => {
+          sumLat += p.lat;
+          sumLng += p.lng;
+        });
+        const originLat = sumLat / latLngPts.length;
+        const originLng = sumLng / latLngPts.length;
+        const cosLat = Math.cos((originLat * Math.PI) / 180);
+
+        const planar = latLngPts.map((p) => ({
+          x: ((p.lng - originLng) * Math.PI / 180) * EARTH_RADIUS_M * cosLat,
+          y: ((p.lat - originLat) * Math.PI / 180) * EARTH_RADIUS_M
+        }));
+
+        return { originLat, originLng, cosLat, planar };
+      }
+
+      function unprojectPlanarToLatLng(planarPts, originLat, originLng, cosLat) {
+        return planarPts.map((pt) => ({
+          lat: originLat + ((pt.y / EARTH_RADIUS_M) * 180) / Math.PI,
+          lng: originLng + ((pt.x / (EARTH_RADIUS_M * cosLat)) * 180) / Math.PI
+        }));
+      }
+
+      function planarPolygonArea(poly) {
+        if (!poly || poly.length < 3) return 0;
+        let sum = 0;
+        for (let i = 0; i < poly.length; i++) {
+          const p1 = poly[i];
+          const p2 = poly[(i + 1) % poly.length];
+          sum += p1.x * p2.y - p2.x * p1.y;
+        }
+        return Math.abs(sum) / 2;
+      }
+
+      function planarPolygonCentroid(poly) {
+        if (!poly || poly.length === 0) return { x: 0, y: 0 };
+        let area2 = 0;
+        let cx = 0;
+        let cy = 0;
+        for (let i = 0; i < poly.length; i++) {
+          const p1 = poly[i];
+          const p2 = poly[(i + 1) % poly.length];
+          const cross = p1.x * p2.y - p2.x * p1.y;
+          area2 += cross;
+          cx += (p1.x + p2.x) * cross;
+          cy += (p1.y + p2.y) * cross;
+        }
+        if (Math.abs(area2) < 1e-7) {
+          const sx = poly.reduce((acc, p) => acc + p.x, 0) / poly.length;
+          const sy = poly.reduce((acc, p) => acc + p.y, 0) / poly.length;
+          return { x: sx, y: sy };
+        }
+        return { x: cx / (3 * area2), y: cy / (3 * area2) };
+      }
+
+      function clipPolygonHalfPlane(poly, nx, ny, threshold, keepLessOrEqual) {
+        if (!poly || poly.length < 3) return [];
+        const output = [];
+        const isInside = (p) => {
+          const d = p.x * nx + p.y * ny;
+          return keepLessOrEqual ? d <= threshold : d >= threshold;
+        };
+
+        for (let i = 0; i < poly.length; i++) {
+          const curr = poly[i];
+          const prev = poly[(i + poly.length - 1) % poly.length];
+          const currIn = isInside(curr);
+          const prevIn = isInside(prev);
+
+          if (currIn !== prevIn) {
+            const dPrev = prev.x * nx + prev.y * ny;
+            const dCurr = curr.x * nx + curr.y * ny;
+            const denom = dCurr - dPrev;
+            if (Math.abs(denom) > 1e-11) {
+              const t = (threshold - dPrev) / denom;
+              output.push({
+                x: prev.x + t * (curr.x - prev.x),
+                y: prev.y + t * (curr.y - prev.y)
+              });
+            }
+          }
+          if (currIn) {
+            output.push({ x: curr.x, y: curr.y });
+          }
+        }
+        return output;
+      }
+
+      function findCutThresholdForArea(poly, nx, ny, targetPlanarArea) {
+        let minD = Infinity;
+        let maxD = -Infinity;
+        poly.forEach((p) => {
+          const d = p.x * nx + p.y * ny;
+          if (d < minD) minD = d;
+          if (d > maxD) maxD = d;
+        });
+
+        let low = minD;
+        let high = maxD;
+        for (let iter = 0; iter < 48; iter++) {
+          const mid = (low + high) / 2;
+          const clipped = clipPolygonHalfPlane(poly, nx, ny, mid, true);
+          const area = planarPolygonArea(clipped);
+          if (area < targetPlanarArea) {
+            low = mid;
+          } else {
+            high = mid;
+          }
+        }
+        return (low + high) / 2;
+      }
+
+      /**
+       * Menghitung seluruh sub-kavling berdasarkan mode pemotongan yang dipilih pengguna.
+       */
+      function computeSubdivisionKavlings() {
+        const pts = state.points;
+        const cfg = state.splitConfig;
+
+        if (pts.length < 3 || state.metrics.areaM2 <= 0) {
+          state.kavlings = [];
+          return;
+        }
+
+        const { originLat, originLng, cosLat, planar } = projectPointsToPlanar(pts);
+        const totalPlanarArea = planarPolygonArea(planar);
+        if (totalPlanarArea <= 0) {
+          state.kavlings = [];
+          return;
+        }
+
+        const rad = (cfg.angleDeg * Math.PI) / 180;
+        const nx = Math.cos(rad);
+        const ny = -Math.sin(rad);
+
+        const totalGeoArea = state.metrics.areaM2;
+        let fasumGeoArea = 0;
+        if (cfg.fasumEnabled && cfg.fasumValue > 0) {
+          if (cfg.fasumType === 'percent') {
+            const pct = Math.min(80, Math.max(0, cfg.fasumValue));
+            fasumGeoArea = totalGeoArea * (pct / 100);
+          } else {
+            fasumGeoArea = Math.min(totalGeoArea * 0.85, Math.max(0, cfg.fasumValue));
+          }
+        }
+        const nettoGeoArea = Math.max(0, totalGeoArea - fasumGeoArea);
+        const geoToPlanarRatio = totalPlanarArea / totalGeoArea;
+
+        let workingPoly = planar;
+        const subParcels = [];
+
+        if (fasumGeoArea > 0.01) {
+          const fasumPlanarTarget = fasumGeoArea * geoToPlanarRatio;
+          const tFasum = findCutThresholdForArea(workingPoly, nx, ny, fasumPlanarTarget);
+          const fasumPoly = clipPolygonHalfPlane(workingPoly, nx, ny, tFasum, true);
+          workingPoly = clipPolygonHalfPlane(workingPoly, nx, ny, tFasum, false);
+
+          if (fasumPoly.length >= 3) {
+            subParcels.push({
+              name: 'Jalan / Fasum',
+              planarPoly: fasumPoly,
+              isFasum: true
+            });
+          }
+        }
+
+        if (cfg.mode === 'equal') {
+          const count = Math.min(12, Math.max(2, parseInt(cfg.equalCount, 10) || 2));
+          const prefix = (cfg.equalPrefix || 'Kavling').trim() || 'Kavling';
+          const eachPlanarArea = planarPolygonArea(workingPoly) / count;
+
+          let remPoly = workingPoly;
+          for (let i = 0; i < count; i++) {
+            const labelLetter = count <= 26 ? String.fromCharCode(65 + i) : `${i + 1}`;
+            const kavName = `${prefix} ${labelLetter}`;
+
+            if (i === count - 1) {
+              if (remPoly.length >= 3) {
+                subParcels.push({ name: kavName, planarPoly: remPoly, isFasum: false });
+              }
+            } else {
+              const tCut = findCutThresholdForArea(remPoly, nx, ny, eachPlanarArea);
+              const slicePoly = clipPolygonHalfPlane(remPoly, nx, ny, tCut, true);
+              remPoly = clipPolygonHalfPlane(remPoly, nx, ny, tCut, false);
+              if (slicePoly.length >= 3) {
+                subParcels.push({ name: kavName, planarPoly: slicePoly, isFasum: false });
+              }
+            }
+          }
+        } else if (cfg.mode === 'target') {
+          const rawVal = parseFloat(cfg.targetValue) || 0;
+          const ubinFactor = state.ubinFactor || 14;
+          let targetSliceGeo = rawVal;
+          if (cfg.targetUnit === 'ubin') targetSliceGeo = rawVal * ubinFactor;
+          if (cfg.targetUnit === 'are') targetSliceGeo = rawVal * 100;
+
+          const isValidTarget = targetSliceGeo > 0.05 && targetSliceGeo < nettoGeoArea - 0.05;
+          if (dom.splitTargetWarning) {
+            dom.splitTargetWarning.classList.toggle('hidden', isValidTarget || rawVal <= 0);
+          }
+
+          if (isValidTarget) {
+            const slicePlanarTarget = targetSliceGeo * geoToPlanarRatio;
+            if (cfg.targetSide === 'start') {
+              const tCut = findCutThresholdForArea(workingPoly, nx, ny, slicePlanarTarget);
+              const cutPoly = clipPolygonHalfPlane(workingPoly, nx, ny, tCut, true);
+              const restPoly = clipPolygonHalfPlane(workingPoly, nx, ny, tCut, false);
+              if (cutPoly.length >= 3) subParcels.push({ name: 'Kavling Potongan', planarPoly: cutPoly, isFasum: false });
+              if (restPoly.length >= 3) subParcels.push({ name: 'Sisa Lahan', planarPoly: restPoly, isFasum: false });
+            } else {
+              const restPlanarTarget = Math.max(0, planarPolygonArea(workingPoly) - slicePlanarTarget);
+              const tCut = findCutThresholdForArea(workingPoly, nx, ny, restPlanarTarget);
+              const restPoly = clipPolygonHalfPlane(workingPoly, nx, ny, tCut, true);
+              const cutPoly = clipPolygonHalfPlane(workingPoly, nx, ny, tCut, false);
+              if (restPoly.length >= 3) subParcels.push({ name: 'Sisa Lahan', planarPoly: restPoly, isFasum: false });
+              if (cutPoly.length >= 3) subParcels.push({ name: 'Kavling Potongan', planarPoly: cutPoly, isFasum: false });
+            }
+          } else if (workingPoly.length >= 3) {
+            subParcels.push({ name: 'Bidang Utuh', planarPoly: workingPoly, isFasum: false });
+          }
+        } else if (cfg.mode === 'ratio') {
+          const validShares = cfg.ratios.filter((r) => (parseFloat(r.weight) || 0) > 0);
+          const totalWeight = validShares.reduce((acc, r) => acc + (parseFloat(r.weight) || 0), 0);
+
+          if (validShares.length > 0 && totalWeight > 0) {
+            const workArea = planarPolygonArea(workingPoly);
+            let remPoly = workingPoly;
+
+            validShares.forEach((share, idx) => {
+              const shareName = (share.label || `Bagian ${idx + 1}`).trim();
+              if (idx === validShares.length - 1) {
+                if (remPoly.length >= 3) {
+                  subParcels.push({ name: shareName, planarPoly: remPoly, isFasum: false });
+                }
+              } else {
+                const targetSharePlanar = workArea * ((parseFloat(share.weight) || 0) / totalWeight);
+                const tCut = findCutThresholdForArea(remPoly, nx, ny, targetSharePlanar);
+                const slicePoly = clipPolygonHalfPlane(remPoly, nx, ny, tCut, true);
+                remPoly = clipPolygonHalfPlane(remPoly, nx, ny, tCut, false);
+                if (slicePoly.length >= 3) {
+                  subParcels.push({ name: shareName, planarPoly: slicePoly, isFasum: false });
+                }
+              }
+            });
+          }
+        }
+
+        const ubinFactor = state.ubinFactor || 14;
+        const priceVal = parseFloat(dom.inputLandPrice.value) || 0;
+        const priceUnit = dom.selectPriceUnit.value;
+
+        let colorIdx = 0;
+        state.kavlings = subParcels.map((sp) => {
+          const latLngCoords = unprojectPlanarToLatLng(sp.planarPoly, originLat, originLng, cosLat);
+          const centroidPlanar = planarPolygonCentroid(sp.planarPoly);
+          const centerLatLng = unprojectPlanarToLatLng([centroidPlanar], originLat, originLng, cosLat)[0];
+
+          const areaM2 = calculateGeodesicAreaM2(latLngCoords);
+          let perimeterM = 0;
+          for (let i = 0; i < latLngCoords.length; i++) {
+            const p1 = latLngCoords[i];
+            const p2 = latLngCoords[(i + 1) % latLngCoords.length];
+            perimeterM += haversineDistance(p1.lat, p1.lng, p2.lat, p2.lng);
+          }
+
+          const ubin = areaM2 / ubinFactor;
+          const are = areaM2 / 100;
+          const percent = totalGeoArea > 0 ? (areaM2 / totalGeoArea) * 100 : 0;
+
+          let estimatedPrice = 0;
+          if (!sp.isFasum && priceVal > 0) {
+            if (priceUnit === 'm2') estimatedPrice = areaM2 * priceVal;
+            else if (priceUnit === 'ubin') estimatedPrice = ubin * priceVal;
+            else if (priceUnit === 'are') estimatedPrice = are * priceVal;
+          }
+
+          const color = sp.isFasum
+            ? { stroke: '#475569', fill: '#94a3b8', badge: 'bg-slate-600' }
+            : KAVLING_PALETTE[colorIdx++ % KAVLING_PALETTE.length];
+
+          return {
+            name: sp.name,
+            isFasum: sp.isFasum,
+            coords: latLngCoords,
+            center: centerLatLng,
+            areaM2,
+            ubin,
+            are,
+            percent,
+            perimeterM,
+            estimatedPrice,
+            color
+          };
+        });
+      }
+
+      /**
+       * Merender poligon, pin patok (draggable), dan label panjang sisi pada peta Leaflet.
+       */
+      function renderMapOverlays() {
+        if (!map || !polygonLayer || !patokMarkersLayer || !sideLabelsLayer) return;
+
+        const latLngs = state.points.map((p) => [p.lat, p.lng]);
+        polygonLayer.setLatLngs(latLngs);
+
+        const showSplitOnMap = state.splitConfig.active && state.kavlings.length > 0 && state.points.length >= 3;
+        polygonLayer.setStyle({
+          fillOpacity: showSplitOnMap ? 0.04 : 0.25,
+          weight: showSplitOnMap ? 3.5 : 3
+        });
+
+        kavlingPolygonsLayer.clearLayers();
+        kavlingLabelsLayer.clearLayers();
+
+        if (showSplitOnMap) {
+          state.kavlings.forEach((kav) => {
+            const kLatLngs = kav.coords.map((c) => [c.lat, c.lng]);
+            L.polygon(kLatLngs, {
+              color: kav.color.stroke,
+              weight: 2.5,
+              dashArray: '6, 5',
+              fillColor: kav.color.fill,
+              fillOpacity: kav.isFasum ? 0.38 : 0.34,
+              interactive: false
+            }).addTo(kavlingPolygonsLayer);
+
+            const kLabelIcon = L.divIcon({
+              className: '',
+              html: `<div class="kavling-center-label" style="border-color:${kav.color.stroke}">
+                <div style="color:${kav.color.stroke}">${escapeHtml(kav.name)}</div>
+                <div>${formatNum(kav.areaM2, 1)} m² (${formatNum(kav.ubin, 1)} Ru)</div>
+              </div>`,
+              iconSize: [0, 0]
+            });
+
+            L.marker([kav.center.lat, kav.center.lng], {
+              icon: kLabelIcon,
+              interactive: false
+            }).addTo(kavlingLabelsLayer);
+          });
+        }
+
+        patokMarkersLayer.clearLayers();
+        sideLabelsLayer.clearLayers();
+
+        state.points.forEach((pt, idx) => {
+          const pinIcon = L.divIcon({
+            className: '',
+            html: `<div class="patok-pin" title="Patok ${idx + 1} (Geser untuk ubah posisi)">${idx + 1}</div>`,
+            iconSize: [28, 28],
+            iconAnchor: [14, 14]
+          });
+
+          const marker = L.marker([pt.lat, pt.lng], {
+            icon: pinIcon,
+            draggable: true
+          });
+
+          marker.on('drag', (e) => {
+            const newPos = e.target.getLatLng();
+            state.points[idx].lat = newPos.lat;
+            state.points[idx].lng = newPos.lng;
+            state.points[idx].source = 'Geser Pin';
+            polygonLayer.setLatLngs(state.points.map((p) => [p.lat, p.lng]));
+          });
+
+          marker.on('dragend', () => {
+            recalculateAndSyncUI();
+          });
+
+          marker.addTo(patokMarkersLayer);
+        });
+
+        if (state.points.length >= 2) {
+          const segmentCount = state.points.length >= 3 ? state.points.length : state.points.length - 1;
+          for (let i = 0; i < segmentCount; i++) {
+            const p1 = state.points[i];
+            const p2 = state.points[(i + 1) % state.points.length];
+            const dist = state.metrics.sideDistances[i] || 0;
+
+            const midLat = (p1.lat + p2.lat) / 2;
+            const midLng = (p1.lng + p2.lng) / 2;
+
+            const labelIcon = L.divIcon({
+              className: '',
+              html: `<div class="side-distance-label">${formatNum(dist, 1)} m</div>`,
+              iconSize: [0, 0]
+            });
+
+            L.marker([midLat, midLng], {
+              icon: labelIcon,
+              interactive: false
+            }).addTo(sideLabelsLayer);
+          }
+        }
+      }
+
+      /**
+       * Merender tabel daftar patok koordinat.
+       */
+      function renderPatokTable() {
+        const pts = state.points;
+        dom.patokCountBadge.textContent = `${pts.length} Patok`;
+        dom.patokTableBody.innerHTML = '';
+
+        if (pts.length === 0) {
+          dom.patokTableBody.innerHTML = `
+            <tr>
+              <td colspan="5" class="py-6 px-4 text-center text-slate-500">
+                Belum ada titik patok. Klik <strong>Catat Titik GPS (Patok)</strong> atau ketuk langsung di peta satelit.
+              </td>
+            </tr>
+          `;
+          return;
+        }
+
+        pts.forEach((pt, idx) => {
+          const nextIdx = (idx + 1) % pts.length;
+          const hasNextSide = pts.length >= 3 || idx < pts.length - 1;
+          const sideDist = hasNextSide ? state.metrics.sideDistances[idx] : null;
+          const sideText = hasNextSide
+            ? `P${idx + 1} &rarr; P${nextIdx + 1}: <strong>${formatNum(sideDist, 2)} m</strong>`
+            : '<span class="text-slate-400">Titik akhir</span>';
+
+          const accText = Number.isFinite(pt.accuracy)
+            ? `±${formatNum(pt.accuracy, 1)} m`
+            : `<span class="text-slate-400">${escapeHtml(pt.source || 'Manual')}</span>`;
+
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-50/90 transition';
+          tr.innerHTML = `
+            <td class="py-2.5 px-3 font-extrabold text-brand-800">P${idx + 1}</td>
+            <td class="py-2.5 px-3 font-mono text-[11px] text-slate-700">${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</td>
+            <td class="py-2.5 px-3 text-slate-600">${accText}</td>
+            <td class="py-2.5 px-3 text-slate-700">${sideText}</td>
+            <td class="py-2.5 px-3 text-right no-print">
+              <button type="button" data-del-idx="${idx}" class="btn-del-patok px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 font-bold transition">
+                Hapus
+              </button>
+            </td>
+          `;
+          dom.patokTableBody.appendChild(tr);
+        });
+
+        dom.patokTableBody.querySelectorAll('.btn-del-patok').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const idx = parseInt(btn.dataset.delIdx, 10);
+            state.points.splice(idx, 1);
+            recalculateAndSyncUI();
+          });
+        });
+      }
+
+      /**
+       * Merender hasil perhitungan luas, keliling, konversi satuan, dan estimasi harga tanah.
+       */
+      function renderResultsAndConversions() {
+        const { areaM2, perimeterM } = state.metrics;
+        const ubinFactor = Number.isFinite(state.ubinFactor) && state.ubinFactor > 0 ? state.ubinFactor : 14;
+
+        const are = areaM2 / 100;
+        const ha = areaM2 / 10000;
+        const ubin = areaM2 / ubinFactor;
+        const bahu = areaM2 / BAHU_M2;
+
+        dom.labelUbinUnit.textContent = `Ubin / Ru (${formatNum(ubinFactor, 2)} m²)`;
+        dom.resAreaM2.textContent = `${formatNum(areaM2, 2)} m²`;
+        dom.resAreaSub.textContent = `${formatNum(are, 2)} Are • ${formatNum(ubin, 2)} Ubin`;
+        dom.resPerimeter.textContent = `${formatNum(perimeterM, 2)} m`;
+
+        if (state.points.length < 3) {
+          dom.resPolygonStatus.textContent = `Tambah ${3 - state.points.length} patok lagi untuk menghitung luas`;
+        } else {
+          dom.resPolygonStatus.textContent = `Poligon tertutup (${state.points.length} patok)`;
+        }
+
+        dom.convM2.textContent = `${formatNum(areaM2, 2)} m²`;
+        dom.convAre.textContent = `${formatNum(are, 4)} are`;
+        dom.convHa.textContent = `${formatNum(ha, 4)} ha`;
+        dom.convUbin.textContent = `${formatNum(ubin, 2)} ubin`;
+        dom.convBahu.textContent = `${formatNum(bahu, 4)} bahu`;
+
+        const priceVal = parseFloat(dom.inputLandPrice.value) || 0;
+        const priceUnit = dom.selectPriceUnit.value;
+        state.priceValue = priceVal;
+        state.priceUnit = priceUnit;
+
+        let totalPrice = 0;
+        let noteText = 'Masukkan harga satuan';
+
+        if (priceVal > 0 && areaM2 > 0) {
+          if (priceUnit === 'm2') {
+            totalPrice = areaM2 * priceVal;
+            noteText = `${formatNum(areaM2, 2)} m² × ${formatRupiah(priceVal)}`;
+          } else if (priceUnit === 'ubin') {
+            totalPrice = ubin * priceVal;
+            noteText = `${formatNum(ubin, 2)} ubin × ${formatRupiah(priceVal)}`;
+          } else if (priceUnit === 'are') {
+            totalPrice = are * priceVal;
+            noteText = `${formatNum(are, 2)} are × ${formatRupiah(priceVal)}`;
+          }
+        }
+
+        dom.resTotalPrice.textContent = formatRupiah(totalPrice);
+        dom.resPriceNote.textContent = noteText;
+
+        if (state.points.length >= 3) {
+          computeSubdivisionKavlings();
+          renderKavlingBreakdownUI();
+        }
+      }
+
+      /**
+       * Merender UI rincian hasil pemotongan kavling & status bruto/fasum/netto.
+       */
+      function renderKavlingBreakdownUI() {
+        const hasPolygon = state.points.length >= 3 && state.metrics.areaM2 > 0;
+        dom.splitEmptyNotice.classList.toggle('hidden', hasPolygon);
+        dom.splitControlsWrapper.classList.toggle('hidden', !hasPolygon);
+
+        if (!hasPolygon) return;
+
+        const totalBruto = state.metrics.areaM2;
+        const fasumItem = state.kavlings.find((k) => k.isFasum);
+        const fasumArea = fasumItem ? fasumItem.areaM2 : 0;
+        const nettoArea = Math.max(0, totalBruto - fasumArea);
+
+        dom.fasumSummaryBadge.classList.toggle('hidden', !state.splitConfig.fasumEnabled);
+        dom.fasumSummaryBadge.textContent = `Potongan: ${formatNum(fasumArea, 1)} m²`;
+
+        dom.splitNettoBar.classList.toggle('hidden', !state.splitConfig.fasumEnabled);
+        dom.splitBrutoVal.textContent = `${formatNum(totalBruto, 1)} m²`;
+        dom.splitFasumVal.textContent = `${formatNum(fasumArea, 1)} m²`;
+        dom.splitNettoVal.textContent = `${formatNum(nettoArea, 1)} m²`;
+
+        dom.kavlingTableBody.innerHTML = '';
+        state.kavlings.forEach((kav) => {
+          const tr = document.createElement('tr');
+          tr.className = kav.isFasum ? 'bg-slate-100/80 text-slate-600' : 'hover:bg-slate-50/90 transition';
+          tr.innerHTML = `
+            <td class="py-2.5 px-3 font-bold text-slate-900 flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full ${kav.color.badge} shrink-0"></span>
+              <span>${escapeHtml(kav.name)}</span>
+            </td>
+            <td class="py-2.5 px-3 font-extrabold text-brand-900">${formatNum(kav.areaM2, 2)} m²</td>
+            <td class="py-2.5 px-3 font-semibold text-amber-900">${formatNum(kav.ubin, 2)} ubin</td>
+            <td class="py-2.5 px-3 text-slate-600">${formatNum(kav.percent, 1)}%</td>
+            <td class="py-2.5 px-3 text-slate-600">${formatNum(kav.perimeterM, 1)} m</td>
+            <td class="py-2.5 px-3 text-right font-bold text-slate-900">
+              ${kav.isFasum ? '<span class="text-slate-400 font-medium">Fasum</span>' : formatRupiah(kav.estimatedPrice)}
+            </td>
+          `;
+          dom.kavlingTableBody.appendChild(tr);
+        });
+      }
+
+      /**
+       * Merender daftar input bagian untuk mode Rasio / Waris.
+       */
+      function renderRatioRowsUI() {
+        dom.splitRatioList.innerHTML = '';
+        state.splitConfig.ratios.forEach((item, idx) => {
+          const row = document.createElement('div');
+          row.className = 'grid grid-cols-12 gap-2 items-center';
+          row.innerHTML = `
+            <div class="col-span-7">
+              <input type="text" data-ratio-idx="${idx}" value="${escapeHtml(item.label)}" placeholder="Nama Bagian (mis. Anak ${idx + 1})" class="ratio-label-input w-full px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-xs font-semibold outline-none" />
+            </div>
+            <div class="col-span-3">
+              <input type="number" min="0.1" step="any" data-ratio-idx="${idx}" value="${item.weight}" placeholder="Porsi" class="ratio-weight-input w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-xs font-extrabold text-center outline-none" />
+            </div>
+            <div class="col-span-2 text-right">
+              <button type="button" data-ratio-idx="${idx}" class="btn-del-ratio w-full py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition ${state.splitConfig.ratios.length <= 2 ? 'opacity-40 pointer-events-none' : ''}">
+                Hapus
+              </button>
+            </div>
+          `;
+          dom.splitRatioList.appendChild(row);
+        });
+
+        dom.splitRatioList.querySelectorAll('.ratio-label-input').forEach((inp) => {
+          inp.addEventListener('input', () => {
+            const idx = parseInt(inp.dataset.ratioIdx, 10);
+            state.splitConfig.ratios[idx].label = inp.value;
+            computeSubdivisionKavlings();
+            renderMapOverlays();
+            renderKavlingBreakdownUI();
+          });
+        });
+
+        dom.splitRatioList.querySelectorAll('.ratio-weight-input').forEach((inp) => {
+          inp.addEventListener('input', () => {
+            const idx = parseInt(inp.dataset.ratioIdx, 10);
+            state.splitConfig.ratios[idx].weight = parseFloat(inp.value) || 0;
+            computeSubdivisionKavlings();
+            renderMapOverlays();
+            renderKavlingBreakdownUI();
+          });
+        });
+
+        dom.splitRatioList.querySelectorAll('.btn-del-ratio').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (state.splitConfig.ratios.length <= 2) return;
+            const idx = parseInt(btn.dataset.ratioIdx, 10);
+            state.splitConfig.ratios.splice(idx, 1);
+            renderRatioRowsUI();
+            computeSubdivisionKavlings();
+            renderMapOverlays();
+            renderKavlingBreakdownUI();
+          });
+        });
+      }
+
+      /**
+       * Mengatur orientasi garis potong agar sejajar dengan sisi terpanjang lahan.
+       */
+      function alignCutAngleToLongestEdge() {
+        const pts = state.points;
+        if (pts.length < 2) return;
+
+        let maxDist = -1;
+        let bestAngleDeg = 0;
+
+        for (let i = 0; i < pts.length; i++) {
+          const p1 = pts[i];
+          const p2 = pts[(i + 1) % pts.length];
+          const dist = haversineDistance(p1.lat, p1.lng, p2.lat, p2.lng);
+          if (dist > maxDist) {
+            maxDist = dist;
+            const cosLat = Math.cos(((p1.lat + p2.lat) / 2) * Math.PI / 180);
+            const dx = (p2.lng - p1.lng) * cosLat;
+            const dy = p2.lat - p1.lat;
+            let deg = (Math.atan2(dx, dy) * 180) / Math.PI;
+            deg = ((deg % 360) + 360) % 360;
+            bestAngleDeg = Math.round(deg);
+          }
+        }
+
+        updateCutAngle(bestAngleDeg);
+        showToast(`Arah potong disejajarkan dengan sisi terpanjang (${bestAngleDeg}°).`, 'success');
+      }
+
+      function updateCutAngle(deg) {
+        const normalized = ((Math.round(deg) % 360) + 360) % 360;
+        state.splitConfig.angleDeg = normalized;
+        dom.splitAngleSlider.value = String(normalized);
+
+        let desc = `${normalized}°`;
+        if (normalized === 0 || normalized === 180 || normalized === 360) desc += ' (Utara–Selatan)';
+        else if (normalized === 90 || normalized === 270) desc += ' (Timur–Barat)';
+        else desc += ' (Diagonal)';
+
+        dom.splitAngleDisplay.textContent = desc;
+        enableSplitOverlayAutomatically();
+        computeSubdivisionKavlings();
+        renderMapOverlays();
+        renderKavlingBreakdownUI();
+      }
+
+      function enableSplitOverlayAutomatically() {
+        if (!state.splitConfig.active) {
+          state.splitConfig.active = true;
+          dom.toggleSplitActive.checked = true;
+        }
+      }
+
+      /**
+       * Menggerakkan GPS simulasi sesuai arah mata angin (N, S, E, W).
+       */
+      function moveSimulatedGps(direction) {
+        if (!state.simulationActive) {
+          toggleSimulationMode(true);
+        }
+
+        const step = parseFloat(dom.simStepMeters.value) || 5;
+        let dNorth = 0;
+        let dEast = 0;
+
+        if (direction === 'N') dNorth = step;
+        if (direction === 'S') dNorth = -step;
+        if (direction === 'E') dEast = step;
+        if (direction === 'W') dEast = -step;
+
+        const next = offsetLatLng(state.currentPos.lat, state.currentPos.lng, dNorth, dEast);
+        updateCurrentPosition(next.lat, next.lng, 1, false);
+
+        if (map) {
+          map.panTo([next.lat, next.lng]);
+        }
+
+        if (state.walkModeActive) {
+          handleWalkModePositionUpdate(next.lat, next.lng, 1);
+        }
+      }
+
+      /**
+       * Mengaktifkan / menonaktifkan Mode Simulasi Lapangan.
+       */
+      function toggleSimulationMode(forceState = null) {
+        const nextState = forceState !== null ? forceState : !state.simulationActive;
+        state.simulationActive = nextState;
+
+        if (nextState) {
+          dom.simulationPanel.classList.remove('hidden');
+          dom.btnToggleSim.className = 'px-3.5 py-2 rounded-xl bg-brand-700 text-white border border-brand-700 text-xs font-bold flex items-center gap-1.5 shadow-sm transition';
+          dom.btnSimLabel.textContent = 'Tutup Simulasi';
+          updateCurrentPosition(state.currentPos.lat, state.currentPos.lng, 1, false);
+          showToast('Mode Simulasi Lapangan aktif. Gunakan arah mata angin atau preset.', 'success');
+        } else {
+          dom.simulationPanel.classList.add('hidden');
+          dom.btnToggleSim.className = 'px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold flex items-center gap-1.5 transition';
+          dom.btnSimLabel.textContent = 'Mode Simulasi Lapangan';
+          startGpsTracking();
+          showToast('Mode Simulasi dimatikan, kembali ke GPS perangkat.', 'info');
+        }
+      }
+
+      /**
+       * Memuat preset bentuk lahan di sekitar posisi saat ini / Ponorogo untuk uji cepat.
+       */
+      function loadSimulationPreset(presetName) {
+        const baseLat = state.currentPos.lat;
+        const baseLng = state.currentPos.lng;
+        let offsets = [];
+
+        if (presetName === 'sawah-kotak') {
+          offsets = [
+            { n: 0, e: 0 },
+            { n: 0, e: 40 },
+            { n: 25, e: 40 },
+            { n: 25, e: 0 }
+          ];
+        } else if (presetName === 'pekarangan-L') {
+          offsets = [
+            { n: 0, e: 0 },
+            { n: 0, e: 30 },
+            { n: 15, e: 30 },
+            { n: 15, e: 14 },
+            { n: 32, e: 14 },
+            { n: 32, e: 0 }
+          ];
+        } else if (presetName === 'kebun-trapesium') {
+          offsets = [
+            { n: 0, e: 0 },
+            { n: 0, e: 34 },
+            { n: 25, e: 27 },
+            { n: 25, e: 7 }
+          ];
+        }
+
+        state.points = offsets.map((off) => {
+          const coord = offsetLatLng(baseLat, baseLng, off.n, off.e);
+          return {
+            id: Date.now() + Math.random(),
+            lat: coord.lat,
+            lng: coord.lng,
+            accuracy: 1,
+            source: 'Simulasi'
+          };
+        });
+
+        recalculateAndSyncUI();
+        fitMapToPoints();
+        showToast('Preset bidang tanah berhasil dimuat ke peta!', 'success');
+      }
+
+      /**
+       * Mengatur tampilan peta agar pas dengan seluruh patok yang ada.
+       */
+      function fitMapToPoints() {
+        if (!map) return;
+        if (state.points.length === 0) {
+          map.setView([state.currentPos.lat, state.currentPos.lng], 19);
+          return;
+        }
+        const bounds = L.latLngBounds(state.points.map((p) => [p.lat, p.lng]));
+        map.fitBounds(bounds, { padding: [45, 45], maxZoom: 20 });
+      }
+
+      /**
+       * Toggle Walk Mode (perekaman patok otomatis saat berjalan).
+       */
+      function toggleWalkMode() {
+        state.walkModeActive = !state.walkModeActive;
+
+        if (state.walkModeActive) {
+          state.lastWalkRecordedPos = null;
+          dom.btnWalkMode.className = 'p-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 active:scale-[0.99] text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition';
+          dom.walkModePulse.className = 'w-2.5 h-2.5 rounded-full bg-white animate-ping';
+          dom.walkModeLabel.textContent = 'Hentikan Walk Mode';
+
+          const { lat, lng, accuracy } = state.currentPos;
+          addPatokPoint(lat, lng, accuracy, state.simulationActive ? 'Walk Sim' : 'Walk GPS');
+          state.lastWalkRecordedPos = { lat, lng };
+          showToast('Walk Mode aktif! Titik otomatis tercatat saat Anda bergerak.', 'success');
+        } else {
+          dom.btnWalkMode.className = 'p-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 transition';
+          dom.walkModePulse.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+          dom.walkModeLabel.textContent = 'Rekam Otomatis (Walk Mode)';
+          showToast('Walk Mode dihentikan.', 'info');
+        }
+      }
+
+      /**
+       * Menyusun teks ringkasan laporan pengukuran.
+       */
+      function buildSummaryReport(title = '') {
+        const { areaM2, perimeterM } = state.metrics;
+        const ubinFactor = state.ubinFactor || 14;
+        const are = areaM2 / 100;
+        const ha = areaM2 / 10000;
+        const ubin = areaM2 / ubinFactor;
+        const bahu = areaM2 / BAHU_M2;
+
+        const lines = [
+          '🛰️ *GeoUkur GPS — Laporan Pengukuran Tanah*',
+          title ? `Bidang: *${title}*` : `Jumlah Patok: ${state.points.length} titik`,
+          `• Luas: *${formatNum(areaM2, 2)} m²*`,
+          `• Are: ${formatNum(are, 4)} are`,
+          `• Hektar: ${formatNum(ha, 4)} ha`,
+          `• Ubin/Ru (${formatNum(ubinFactor, 2)} m²): *${formatNum(ubin, 2)} ubin*`,
+          `• Bahu: ${formatNum(bahu, 4)} bahu`,
+          `• Keliling: *${formatNum(perimeterM, 2)} m*`
+        ];
+
+        const totalPriceText = dom.resTotalPrice.textContent;
+        if (state.priceValue > 0 && areaM2 > 0) {
+          lines.push(`• Estimasi Nilai: *${totalPriceText}*`);
+        }
+
+        return lines.join('\n');
+      }
+
+      /**
+       * Ekspor poligon tanah (dan sub-kavling jika aktif) ke file GeoJSON standar (.geojson).
+       */
+      function exportToGeoJSON() {
+        if (state.points.length < 3) {
+          showToast('Minimal diperlukan 3 patok untuk mengekspor GeoJSON.', 'error');
+          return;
+        }
+
+        const name = dom.inputKavlingName.value.trim() || 'Bidang_Tanah_GeoUkur';
+        const ring = state.points.map((p) => [p.lng, p.lat]);
+        ring.push([state.points[0].lng, state.points[0].lat]);
+
+        const features = [
+          {
+            type: 'Feature',
+            properties: {
+              type: 'bidang_induk',
+              name,
+              area_m2: Math.round(state.metrics.areaM2 * 100) / 100,
+              area_are: Math.round((state.metrics.areaM2 / 100) * 10000) / 10000,
+              area_hectare: Math.round((state.metrics.areaM2 / 10000) * 100000) / 100000,
+              area_ubin: Math.round((state.metrics.areaM2 / state.ubinFactor) * 100) / 100,
+              ubin_factor_m2: state.ubinFactor,
+              perimeter_m: Math.round(state.metrics.perimeterM * 100) / 100,
+              created_at: new Date().toISOString()
+            },
+            geometry: {
+              type: 'Polygon',
+              coordinates: [ring]
+            }
+          }
+        ];
+
+        if (state.splitConfig.active && state.kavlings.length > 0) {
+          state.kavlings.forEach((kav) => {
+            const kRing = kav.coords.map((c) => [c.lng, c.lat]);
+            kRing.push([kav.coords[0].lng, kav.coords[0].lat]);
+            features.push({
+              type: 'Feature',
+              properties: {
+                type: kav.isFasum ? 'jalan_fasum' : 'sub_kavling',
+                parent_name: name,
+                name: kav.name,
+                area_m2: Math.round(kav.areaM2 * 100) / 100,
+                area_ubin: Math.round(kav.ubin * 100) / 100,
+                share_percent: Math.round(kav.percent * 100) / 100,
+                perimeter_m: Math.round(kav.perimeterM * 100) / 100,
+                estimated_price_idr: Math.round(kav.estimatedPrice)
+              },
+              geometry: {
+                type: 'Polygon',
+                coordinates: [kRing]
+              }
+            });
+          });
+        }
+
+        const geojson = {
+          type: 'FeatureCollection',
+          features
+        };
+
+        downloadFile(
+          JSON.stringify(geojson, null, 2),
+          `${sanitizeFilename(name)}.geojson`,
+          'application/geo+json'
+        );
+        showToast('File GeoJSON berhasil diunduh!', 'success');
+      }
+
+      /**
+       * Ekspor rincian pembagian kavling ke file CSV (.csv).
+       */
+      function exportKavlingsToCSV() {
+        if (state.points.length < 3 || state.kavlings.length === 0) {
+          showToast('Minimal diperlukan 3 patok untuk mengekspor rincian kavling.', 'error');
+          return;
+        }
+
+        const baseName = dom.inputKavlingName.value.trim() || 'Pembagian_Kavling_GeoUkur';
+        const rows = [
+          ['Nama_Kavling', 'Kategori', 'Luas_m2', 'Luas_Ubin_Ru', 'Luas_Are', 'Porsi_Persen', 'Keliling_Meter', 'Estimasi_Nilai_IDR']
+        ];
+
+        state.kavlings.forEach((kav) => {
+          rows.push([
+            `"${kav.name.replace(/"/g, '""')}"`,
+            kav.isFasum ? 'Jalan_Fasum' : 'Kavling',
+            kav.areaM2.toFixed(2),
+            kav.ubin.toFixed(2),
+            kav.are.toFixed(4),
+            kav.percent.toFixed(2),
+            kav.perimeterM.toFixed(2),
+            Math.round(kav.estimatedPrice)
+          ]);
+        });
+
+        rows.push([]);
+        rows.push(['Total_Luas_Bruto_m2', state.metrics.areaM2.toFixed(2)]);
+        rows.push(['Faktor_Ubin_m2', state.ubinFactor]);
+
+        const csvContent = rows.map((r) => r.join(',')).join('\n');
+        downloadFile(csvContent, `${sanitizeFilename(baseName)}_Kavling.csv`, 'text/csv;charset=utf-8;');
+        showToast('File CSV rincian pembagian kavling berhasil diunduh!', 'success');
+      }
+
+      /**
+       * Ekspor daftar koordinat patok dan jarak sisi ke file CSV (.csv).
+       */
+      function exportToCSV() {
+        if (state.points.length === 0) {
+          showToast('Belum ada data patok untuk diekspor ke CSV.', 'error');
+          return;
+        }
+
+        const name = dom.inputKavlingName.value.trim() || 'Patok_Tanah_GeoUkur';
+        const rows = [
+          ['Patok', 'Latitude', 'Longitude', 'Akurasi_Meter', 'Sumber', 'Jarak_Sisi_Berikutnya_Meter']
+        ];
+
+        state.points.forEach((pt, idx) => {
+          const dist = state.metrics.sideDistances[idx] !== undefined
+            ? state.metrics.sideDistances[idx].toFixed(2)
+            : '0';
+          rows.push([
+            `P${idx + 1}`,
+            pt.lat.toFixed(7),
+            pt.lng.toFixed(7),
+            Number.isFinite(pt.accuracy) ? pt.accuracy.toFixed(1) : '-',
+            pt.source || 'Manual',
+            dist
+          ]);
+        });
+
+        rows.push([]);
+        rows.push(['Total_Luas_m2', state.metrics.areaM2.toFixed(2)]);
+        rows.push(['Total_Luas_Ubin', (state.metrics.areaM2 / state.ubinFactor).toFixed(2)]);
+        rows.push(['Total_Keliling_m', state.metrics.perimeterM.toFixed(2)]);
+
+        const csvContent = rows.map((r) => r.join(',')).join('\n');
+        downloadFile(csvContent, `${sanitizeFilename(name)}.csv`, 'text/csv;charset=utf-8;');
+        showToast('File CSV koordinat patok berhasil diunduh!', 'success');
+      }
+
+      function downloadFile(content, filename, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+
+      function sanitizeFilename(str) {
+        return str.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_');
+      }
+
+      function copyTextToClipboard(text) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          return ok;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function loadStoredData() {
+        try {
+          const savedUbin = localStorage.getItem(STORAGE_UBIN_KEY);
+          if (savedUbin) {
+            const parsed = parseFloat(savedUbin);
+            if (Number.isFinite(parsed) && parsed > 0) {
+              state.ubinFactor = parsed;
+              dom.inputUbinFactor.value = String(parsed);
+            }
+          }
+          const rawHist = localStorage.getItem(STORAGE_HISTORY_KEY);
+          if (rawHist) {
+            const parsedHist = JSON.parse(rawHist);
+            if (Array.isArray(parsedHist)) state.history = parsedHist;
+          }
+        } catch (err) {
+          console.warn('Gagal memuat localStorage:', err);
+        }
+      }
+
+      function persistHistory() {
+        try {
+          localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(state.history));
+        } catch (err) {
+          showToast('Gagal menyimpan ke penyimpanan lokal browser.', 'error');
+        }
+      }
+
+      function handleSaveHistory() {
+        if (state.points.length < 3) {
+          showToast('Minimal diperlukan 3 titik patok untuk menyimpan bidang tanah.', 'error');
+          return;
+        }
+
+        const rawName = dom.inputKavlingName.value.trim();
+        const item = {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          name: rawName || `Bidang Tanah #${state.history.length + 1}`,
+          points: state.points.map((p) => ({
+            lat: p.lat,
+            lng: p.lng,
+            accuracy: p.accuracy,
+            source: p.source
+          })),
+          areaM2: state.metrics.areaM2,
+          perimeterM: state.metrics.perimeterM,
+          ubinFactor: state.ubinFactor,
+          createdAt: new Date().toISOString()
+        };
+
+        state.history.unshift(item);
+        persistHistory();
+        dom.inputKavlingName.value = '';
+        renderHistoryList();
+        showToast('Pengukuran berhasil disimpan ke riwayat!', 'success');
+      }
+
+      function renderHistoryList() {
+        dom.badgeRiwayat.textContent = String(state.history.length);
+        dom.historyList.innerHTML = '';
+
+        if (state.history.length === 0) {
+          dom.historyList.innerHTML = `
+            <div class="md:col-span-2 lg:col-span-3 p-8 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 text-center space-y-1">
+              <div class="text-sm font-bold text-slate-700">Belum ada riwayat pengukuran GPS</div>
+              <div class="text-xs text-slate-500">Catat minimal 3 patok di peta, beri nama bidang, lalu klik <strong>Simpan</strong>.</div>
+            </div>
+          `;
+          return;
+        }
+
+        state.history.forEach((item) => {
+          const ubinVal = item.ubinFactor || state.ubinFactor || 14;
+          const ubinCount = item.areaM2 / ubinVal;
+          const areCount = item.areaM2 / 100;
+
+          let dateFormatted = '';
+          try {
+            dateFormatted = new Date(item.createdAt).toLocaleString('id-ID', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit'
+            });
+          } catch (_) {}
+
+          const card = document.createElement('div');
+          card.className = 'p-4 rounded-2xl border border-slate-200 bg-slate-50/70 hover:bg-white transition flex flex-col justify-between gap-3';
+          card.innerHTML = `
+            <div class="space-y-1">
+              <div class="flex items-start justify-between gap-2">
+                <h3 class="font-bold text-slate-900 text-sm sm:text-base leading-snug">${escapeHtml(item.name)}</h3>
+                <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-brand-100 text-brand-800 shrink-0">${item.points.length} Patok</span>
+              </div>
+              <div class="text-lg font-extrabold text-brand-800 pt-0.5">${formatNum(item.areaM2, 2)} m²</div>
+              <div class="text-xs text-slate-600">
+                ${formatNum(areCount, 2)} Are &bull; ${formatNum(ubinCount, 2)} Ubin &bull; Keliling ${formatNum(item.perimeterM, 1)} m
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-200/80 no-print">
+              <span class="text-[11px] text-slate-400">${escapeHtml(dateFormatted)}</span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-load-id="${item.id}" class="btn-load-hist px-2.5 py-1.5 rounded-xl bg-brand-700 hover:bg-brand-600 text-white text-xs font-bold transition active:scale-95">
+                  Muat ke Peta
+                </button>
+                <button type="button" data-del-id="${item.id}" class="btn-del-hist px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition active:scale-95">
+                  Hapus
+                </button>
+              </div>
+            </div>
+          `;
+          dom.historyList.appendChild(card);
+        });
+
+        dom.historyList.querySelectorAll('.btn-load-hist').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const found = state.history.find((h) => h.id === btn.dataset.loadId);
+            if (!found) return;
+            state.points = found.points.map((p) => ({
+              id: Date.now() + Math.random(),
+              lat: p.lat,
+              lng: p.lng,
+              accuracy: p.accuracy,
+              source: p.source || 'Riwayat'
+            }));
+            dom.inputKavlingName.value = found.name;
+            recalculateAndSyncUI();
+            fitMapToPoints();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            showToast(`Bidang "${found.name}" dimuat ke peta.`, 'success');
+          });
+        });
+
+        dom.historyList.querySelectorAll('.btn-del-hist').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.history = state.history.filter((h) => h.id !== btn.dataset.delId);
+            persistHistory();
+            renderHistoryList();
+            showToast('Riwayat dihapus.', 'info');
+          });
+        });
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      /**
+       * Mendaftarkan seluruh event listener UI.
+       */
+      function bindEvents() {
+        if (dom.btnInstallPwa) {
+          dom.btnInstallPwa.addEventListener('click', async () => {
+            if (!state.deferredInstallPrompt) return;
+            state.deferredInstallPrompt.prompt();
+            await state.deferredInstallPrompt.userChoice;
+            state.deferredInstallPrompt = null;
+            dom.btnInstallPwa.classList.add('hidden');
+            dom.btnInstallPwa.classList.remove('inline-flex');
+          });
+        }
+
+        // Switch Layer Satelit vs Peta Jalan
+        dom.btnLayerSatellite.addEventListener('click', () => {
+          if (!map || state.activeLayer === 'satellite') return;
+          map.removeLayer(streetLayer);
+          satelliteLayer.addTo(map);
+          state.activeLayer = 'satellite';
+          dom.btnLayerSatellite.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-700 text-white shadow-sm transition';
+          dom.btnLayerStreet.className = 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700 hover:text-slate-900 transition';
+        });
+
+        dom.btnLayerStreet.addEventListener('click', () => {
+          if (!map || state.activeLayer === 'street') return;
+          map.removeLayer(satelliteLayer);
+          streetLayer.addTo(map);
+          state.activeLayer = 'street';
+          dom.btnLayerStreet.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-700 text-white shadow-sm transition';
+          dom.btnLayerSatellite.className = 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700 hover:text-slate-900 transition';
+        });
+
+        // Toggle Ketuk Peta
+        dom.btnToggleTapMap.addEventListener('click', () => {
+          state.tapMapEnabled = !state.tapMapEnabled;
+          if (state.tapMapEnabled) {
+            dom.btnToggleTapMap.className = 'px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 bg-emerald-50 text-brand-800 border-brand-300';
+            dom.tapMapDot.className = 'w-2 h-2 rounded-full bg-brand-600';
+            dom.tapMapLabel.textContent = 'Ketuk Peta: Aktif';
+          } else {
+            dom.btnToggleTapMap.className = 'px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 bg-slate-100 text-slate-600 border-slate-300';
+            dom.tapMapDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+            dom.tapMapLabel.textContent = 'Ketuk Peta: Nonaktif';
+          }
+        });
+
+        dom.btnFitBounds.addEventListener('click', fitMapToPoints);
+
+        // Tombol Lokasi Saya
+        dom.btnLocateMe.addEventListener('click', () => {
+          if (state.simulationActive) {
+            if (map) map.setView([state.currentPos.lat, state.currentPos.lng], 19);
+            showToast('Peta dipusatkan ke posisi simulasi.', 'info');
+            return;
+          }
+
+          if (!('geolocation' in navigator)) {
+            showToast('Geolocation tidak tersedia di browser ini.', 'error');
+            return;
+          }
+
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              updateCurrentPosition(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, true);
+              if (map) map.setView([pos.coords.latitude, pos.coords.longitude], 19);
+              showToast('Peta dipusatkan ke lokasi GPS Anda.', 'success');
+            },
+            () => {
+              showToast('Tidak dapat memperoleh lokasi GPS saat ini.', 'error');
+            },
+            { enableHighAccuracy: true, timeout: 10000 }
+          );
+        });
+
+        // Catat Titik GPS (Patok)
+        dom.btnRecordGpsPatok.addEventListener('click', () => {
+          const { lat, lng, accuracy, isRealGps } = state.currentPos;
+          const sourceLabel = state.simulationActive ? 'Simulasi GPS' : (isRealGps ? 'GPS Lapangan' : 'Posisi Default');
+          addPatokPoint(lat, lng, accuracy, sourceLabel);
+          showToast(`Patok P${state.points.length} dicatat (${lat.toFixed(5)}, ${lng.toFixed(5)}).`, 'success');
+        });
+
+        // Walk Mode
+        dom.btnWalkMode.addEventListener('click', toggleWalkMode);
+
+        // Undo & Hapus Semua Patok
+        dom.btnUndoPatok.addEventListener('click', () => {
+          if (state.points.length === 0) {
+            showToast('Tidak ada patok untuk dibatalkan.', 'info');
+            return;
+          }
+          state.points.pop();
+          recalculateAndSyncUI();
+          showToast('Patok terakhir dibatalkan.', 'info');
+        });
+
+        dom.btnClearPatok.addEventListener('click', () => {
+          if (state.points.length === 0) return;
+          state.points = [];
+          if (state.walkModeActive) toggleWalkMode();
+          recalculateAndSyncUI();
+          showToast('Seluruh patok telah dihapus.', 'info');
+        });
+
+        // Mode Simulasi Lapangan
+        dom.btnToggleSim.addEventListener('click', () => toggleSimulationMode());
+        dom.btnSimDropPatok.addEventListener('click', () => {
+          const { lat, lng } = state.currentPos;
+          addPatokPoint(lat, lng, 1, 'Simulasi GPS');
+          showToast(`Patok simulasi P${state.points.length} dicatat.`, 'success');
+        });
+
+        document.querySelectorAll('.sim-move-btn').forEach((btn) => {
+          btn.addEventListener('click', () => moveSimulatedGps(btn.dataset.dir));
+        });
+
+        document.querySelectorAll('.sim-preset-btn').forEach((btn) => {
+          btn.addEventListener('click', () => loadSimulationPreset(btn.dataset.preset));
+        });
+
+        // Konversi & Harga Tanah
+        dom.inputUbinFactor.addEventListener('input', () => {
+          const val = parseFloat(dom.inputUbinFactor.value);
+          if (Number.isFinite(val) && val > 0) {
+            state.ubinFactor = val;
+            try {
+              localStorage.setItem(STORAGE_UBIN_KEY, String(val));
+            } catch (_) {}
+            renderResultsAndConversions();
+          }
+        });
+
+        dom.inputLandPrice.addEventListener('input', renderResultsAndConversions);
+        dom.selectPriceUnit.addEventListener('change', renderResultsAndConversions);
+
+        // Simpan, Salin, Ekspor GeoJSON / CSV, Cetak
+        dom.btnSaveHistory.addEventListener('click', handleSaveHistory);
+
+        dom.btnCopySummary.addEventListener('click', () => {
+          if (state.points.length < 3) {
+            showToast('Catat minimal 3 patok terlebih dahulu untuk menyalin laporan.', 'error');
+            return;
+          }
+          const ok = copyTextToClipboard(buildSummaryReport(dom.inputKavlingName.value.trim()));
+          showToast(ok ? 'Ringkasan pengukuran disalin!' : 'Gagal menyalin teks.', ok ? 'success' : 'error');
+        });
+
+        dom.btnExportGeojson.addEventListener('click', exportToGeoJSON);
+        dom.btnExportCsv.addEventListener('click', exportToCSV);
+        dom.btnExportKavlingCsv.addEventListener('click', exportKavlingsToCSV);
+
+        // Modul Hitung Potong & Pembagian Kavling
+        dom.toggleSplitActive.addEventListener('change', () => {
+          state.splitConfig.active = dom.toggleSplitActive.checked;
+          computeSubdivisionKavlings();
+          renderMapOverlays();
+          renderKavlingBreakdownUI();
+        });
+
+        document.querySelectorAll('.split-mode-tab').forEach((tab) => {
+          tab.addEventListener('click', () => {
+            const mode = tab.dataset.splitMode;
+            state.splitConfig.mode = mode;
+
+            document.querySelectorAll('.split-mode-tab').forEach((t) => {
+              const isSelected = t.dataset.splitMode === mode;
+              t.className = isSelected
+                ? 'split-mode-tab py-2 px-2.5 rounded-xl text-xs font-bold bg-brand-700 text-white shadow-sm transition'
+                : 'split-mode-tab py-2 px-2.5 rounded-xl text-xs font-bold text-slate-700 hover:text-slate-900 transition';
+            });
+
+            dom.splitPanelEqual.classList.toggle('hidden', mode !== 'equal');
+            dom.splitPanelTarget.classList.toggle('hidden', mode !== 'target');
+            dom.splitPanelRatio.classList.toggle('hidden', mode !== 'ratio');
+
+            enableSplitOverlayAutomatically();
+            computeSubdivisionKavlings();
+            renderMapOverlays();
+            renderKavlingBreakdownUI();
+          });
+        });
+
+        dom.splitAngleSlider.addEventListener('input', () => {
+          updateCutAngle(parseFloat(dom.splitAngleSlider.value) || 0);
+        });
+
+        document.querySelectorAll('.split-angle-preset').forEach((btn) => {
+          btn.addEventListener('click', () => updateCutAngle(parseFloat(btn.dataset.angle) || 0));
+        });
+
+        dom.btnAlignLongestEdge.addEventListener('click', alignCutAngleToLongestEdge);
+
+        dom.splitEqualCount.addEventListener('input', () => {
+          const val = Math.min(12, Math.max(2, parseInt(dom.splitEqualCount.value, 10) || 2));
+          state.splitConfig.equalCount = val;
+          enableSplitOverlayAutomatically();
+          computeSubdivisionKavlings();
+          renderMapOverlays();
+          renderKavlingBreakdownUI();
+        });
+
+        dom.btnEqualMinus.addEventListener('click', () => {
+          const next = Math.max(2, (parseInt(dom.splitEqualCount.value, 10) || 2) - 1);
+          dom.splitEqualCount.value = String(next);
+          state.splitConfig.equalCount = next;
+          enableSplitOverlayAutomatically();
+          computeSubdivisionKavlings();
+          renderMapOverlays();
+          renderKavlingBreakdownUI();
+        });
+
+        dom.btnEqualPlus.addEventListener('click', () => {
+          const next = Math.min(12, (parseInt(dom.splitEqualCount.value, 10) || 2) + 1);
+          dom.splitEqualCount.value = String(next);
+          state.splitConfig.equalCount = next;
+          enableSplitOverlayAutomatically();
+          computeSubdivisionKavlings();
+          renderMapOverlays();
+          renderKavlingBreakdownUI();
+        });
+
+        dom.splitEqualPrefix.addEventListener('input', () => {
+          state.splitConfig.equalPrefix = dom.splitEqualPrefix.value;
+          computeSubdivisionKavlings();
+          renderMapOverlays();
+          renderKavlingBreakdownUI();
+        });
+
+        [dom.splitTargetValue, dom.splitTargetUnit, dom.splitTargetSide].forEach((el) => {
+          el.addEventListener('input', () => {
+            state.splitConfig.targetValue = parseFloat(dom.splitTargetValue.value) || 0;
+            state.splitConfig.targetUnit = dom.splitTargetUnit.value;
+            state.splitConfig.targetSide = dom.splitTargetSide.value;
+            enableSplitOverlayAutomatically();
+            computeSubdivisionKavlings();
+            renderMapOverlays();
+            renderKavlingBreakdownUI();
+          });
+        });
+
+        dom.btnAddRatioRow.addEventListener('click', () => {
+          if (state.splitConfig.ratios.length >= 6) {
+            showToast('Maksimal 6 bagian pada mode Rasio / Waris.', 'info');
+            return;
+          }
+          const nextIdx = state.splitConfig.ratios.length + 1;
+          state.splitConfig.ratios.push({
+            id: `r_${Date.now()}`,
+            label: `Bagian ${nextIdx}`,
+            weight: 25
+          });
+          renderRatioRowsUI();
+          enableSplitOverlayAutomatically();
+          computeSubdivisionKavlings();
+          renderMapOverlays();
+          renderKavlingBreakdownUI();
+        });
+
+        dom.btnPresetWaris.addEventListener('click', () => {
+          state.splitConfig.ratios = [
+            { id: 'w1', label: 'Anak Laki-laki (2)', weight: 2 },
+            { id: 'w2', label: 'Anak Perempuan 1 (1)', weight: 1 },
+            { id: 'w3', label: 'Anak Perempuan 2 (1)', weight: 1 }
+          ];
+          renderRatioRowsUI();
+          enableSplitOverlayAutomatically();
+          computeSubdivisionKavlings();
+          renderMapOverlays();
+          renderKavlingBreakdownUI();
+          showToast('Preset pembagian waris (2 : 1 : 1) diterapkan.', 'success');
+        });
+
+        dom.toggleFasumDeduction.addEventListener('change', () => {
+          state.splitConfig.fasumEnabled = dom.toggleFasumDeduction.checked;
+          dom.fasumInputsRow.classList.toggle('hidden', !state.splitConfig.fasumEnabled);
+          enableSplitOverlayAutomatically();
+          computeSubdivisionKavlings();
+          renderMapOverlays();
+          renderKavlingBreakdownUI();
+        });
+
+        [dom.inputFasumValue, dom.selectFasumType].forEach((el) => {
+          el.addEventListener('input', () => {
+            state.splitConfig.fasumValue = parseFloat(dom.inputFasumValue.value) || 0;
+            state.splitConfig.fasumType = dom.selectFasumType.value;
+            computeSubdivisionKavlings();
+            renderMapOverlays();
+            renderKavlingBreakdownUI();
+          });
+        });
+
+        if (dom.btnPrintReport) {
+          dom.btnPrintReport.addEventListener('click', () => window.print());
+        }
+
+        dom.btnClearHistory.addEventListener('click', () => {
+          if (state.history.length === 0) return;
+          state.history = [];
+          persistHistory();
+          renderHistoryList();
+          showToast('Seluruh riwayat telah dihapus.', 'success');
+        });
+      }
+
+      // Bootstrap Aplikasi
+      window.addEventListener('DOMContentLoaded', () => {
+        initGitHubPagesPwa();
+        loadStoredData();
+        initMap();
+        renderRatioRowsUI();
+        bindEvents();
+        startGpsTracking();
+        recalculateAndSyncUI();
+        renderHistoryList();
+      });
+    })();
+  </script>
+</body>
+</html>
